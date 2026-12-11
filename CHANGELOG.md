@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to Audetic Takes are listed here, newest first.
+
+**For artists:** an update brings new features and fixes from Audetic into your copy of the app. Your songs, takes, lyrics and fans stay where they are, and so do your colors and fonts in `artist/`. The version you're running is shown at the bottom of **Setup**.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- An `artist/` folder for your own colors and fonts. Updates from Audetic never touch it.
+- The app version is shown at the bottom of Setup, with a link to this changelog.
+- Automatic deploys, and a weekly pull request that brings Audetic updates into your copy.
+- A check that database migrations are only ever added, never edited, so updates can't break your data.
+
+### Changed
+
+- The darker accent color and the record and accent button shading now follow the accent color, so changing one color recolors them all.
+
+## [0.1.0] - 2026-12-11
+
+### Added
+
+- Capture: one big button records a take, which becomes a new song or the next take of an existing one. Every take is saved on the device the moment you stop, and a take that fails to upload stays there until you retry.
+- Song page: all of a song's takes, with a primary take that represents it; lyrics with a full version history; albums; and uploads of existing audio files.
+- Library with listening modes for playing through your songs.
+- Public page with released songs to play and teaser songs listed but greyed out.
+- Fan signup from the public page, with the fan list (including mailing address) under Setup.
+- A seek bar sized for thumbs on a phone.
+
+[Unreleased]: https://github.com/silvabyte/AudeticTakes/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/silvabyte/AudeticTakes/releases/tag/v0.1.0

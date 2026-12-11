@@ -6,6 +6,7 @@ import { defineTaggedUnion } from 'foldkit/schema'
 import { modifyFields } from 'foldkit/struct'
 
 import { describeFailure, withApi } from '../api'
+import { appVersion, changelogUrl } from '../appVersion'
 import { streamRouter } from '../route'
 import { Fan, Profile } from '../shared/domain'
 import { asyncView, formatDate, pageHeaderView } from '../ui'
@@ -257,6 +258,23 @@ const fansView = (fans: ReadonlyArray<Fan>, h: HtmlBuilder<Message>): Html =>
       ),
   })
 
+const versionView = (h: HtmlBuilder<Message>): Html =>
+  h.p(
+    [h.Class('label text-center')],
+    [
+      `Audetic Takes v${appVersion} · `,
+      h.a(
+        [
+          h.Href(changelogUrl),
+          h.Target('_blank'),
+          h.Rel('noopener noreferrer'),
+          h.Class('underline underline-offset-2 hover:text-signal'),
+        ],
+        ['What’s new'],
+      ),
+    ],
+  )
+
 export const view = Submodel.defineView<Model, Message>(
   (model, h): Html =>
   h.div(
@@ -291,6 +309,7 @@ export const view = Submodel.defineView<Model, Message>(
           asyncView(model.fans, fans => fansView(fans, h), h),
         ],
       ),
+      versionView(h),
     ],
   )
 )

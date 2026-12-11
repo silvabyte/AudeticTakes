@@ -4,14 +4,17 @@
   "type": "module",
   "scripts": {
     "dev": "AUDETIC_LOCAL_STATE=1 alchemy dev",
-    "deploy": "alchemy deploy",
-    "destroy": "alchemy destroy",
+    "deploy": "alchemy deploy --stage production",
+    "destroy": "alchemy destroy --stage production",
     "dev:web": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.infra.json",
     "format": "oxfmt",
     "test": "vitest run",
-    "lint": "oxlint src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src"
+    "lint": "oxlint src && effect-tsgo patch --no-typescript --oxlint && oxlint --config .oxlintrc.effect.json --deny-warnings src",
+    "check:migrations": "bun scripts/check-migrations.ts",
+    "test:sync": "bash scripts/test-sync-upstream.sh",
+    "release": "bash scripts/release.sh"
   },
   "dependencies": {
     "@effect/platform-browser": "4.2.1",

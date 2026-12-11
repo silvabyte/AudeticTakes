@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # check:migrations compares against the latest v* tag.
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+
+      # Alchemy (imported by the typecheck and the tests) needs Node 24.11+.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      # lint patches the oxlint binaries in node_modules (effect-tsgo patch); this works on a fresh install.
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
+      - run: bun run check:migrations
+      - run: bun run test:sync

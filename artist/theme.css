@@ -1,0 +1,47 @@
+/*
+  Your look for Audetic Takes.
+
+  Updates from Audetic never change this folder, so anything you set here
+  stays when your copy updates. See README.md next to this file.
+
+  To change something, delete the slash and star at the start of its line
+  and the star and slash right after its value, then edit the value.
+  Colors can be any CSS color, like #1d4ed8 or teal.
+*/
+
+/* A custom font: put the font file in artist/fonts/, delete the line with
+   only a slash and star below and the matching star and slash line after
+   the block, then put the font's name first in --font-sans (or --font-mono). */
+/*
+@font-face {
+  font-family: 'My Font';
+  src: url('./fonts/MyFont.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+*/
+
+@theme {
+  /* --color-alu: #dcdad4; */ /* Page background: the brushed aluminum */
+  /* --color-alu-light: #ebe9e4; */ /* Panels and cards */
+  /* --color-alu-dark: #c4c1b9; */ /* Borders, dividers, button edges */
+
+  /* --color-ink: #161616; */ /* Main text */
+  /* --color-ink-soft: #55534e; */ /* Small labels and secondary text */
+  /* --color-ink-faint: #8d8a83; */ /* Hints, placeholders, private songs */
+
+  /* --color-signal: #ff4d00; */ /* Accent color: record button, active states, errors, released songs */
+  /* --color-signal-dark: #d93f00; */ /* Darker accent: shading and edges of accent buttons */
+
+  /* --color-lcd: #0d0d0c; */ /* Recorder display background */
+  /* --color-lcd-ink: #f2efe8; */ /* Recorder display text */
+  /* --color-lcd-dim: #6f6c66; */ /* Recorder display secondary text */
+
+  /* --color-go: #2fbf71; */ /* Recording level meter: the safe (green) range */
+
+  /* Main text font. For your own, put its name first: 'My Font', 'Helvetica Neue', ... */
+  /* --font-sans: 'Helvetica Neue', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; */
+
+  /* Labels, buttons and the recorder display */
+  /* --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace; */
+}

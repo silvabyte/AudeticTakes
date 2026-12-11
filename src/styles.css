@@ -8,7 +8,7 @@
   --color-ink-soft: #55534e;
   --color-ink-faint: #8d8a83;
   --color-signal: #ff4d00;
-  --color-signal-dark: #d93f00;
+  --color-signal-dark: color-mix(in srgb, var(--color-signal) 85%, black);
   --color-lcd: #0d0d0c;
   --color-lcd-ink: #f2efe8;
   --color-lcd-dim: #6f6c66;
@@ -128,13 +128,16 @@
   }
 
   .key-signal {
-    background: linear-gradient(#ff6a26, var(--color-signal-dark));
-    border-color: #b33400;
+    background: linear-gradient(
+      color-mix(in srgb, var(--color-signal) 85%, white),
+      var(--color-signal-dark)
+    );
+    border-color: color-mix(in srgb, var(--color-signal-dark) 82%, black);
     color: white;
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.35),
-      0 2px 0 #b33400,
-      0 3px 10px -4px rgb(255 77 0 / 0.7);
+      0 2px 0 color-mix(in srgb, var(--color-signal-dark) 82%, black),
+      0 3px 10px -4px color-mix(in srgb, var(--color-signal) 70%, transparent);
   }
 
   .field {
@@ -170,13 +173,18 @@
     width: 7.5rem;
     height: 7.5rem;
     border-radius: 999px;
-    background: radial-gradient(circle at 35% 30%, #ff7a3d, var(--color-signal) 45%, #c73a00);
+    background: radial-gradient(
+      circle at 35% 30%,
+      color-mix(in srgb, var(--color-signal) 76%, white),
+      var(--color-signal) 45%,
+      color-mix(in srgb, var(--color-signal) 78%, black)
+    );
     box-shadow:
       inset 0 2px 0 rgb(255 255 255 / 0.35),
       inset 0 -6px 14px rgb(0 0 0 / 0.25),
       0 0 0 10px var(--color-alu-light),
       0 0 0 11px var(--color-alu-dark),
-      0 14px 30px -10px rgb(199 58 0 / 0.8);
+      0 14px 30px -10px color-mix(in srgb, color-mix(in srgb, var(--color-signal) 78%, black) 80%, transparent);
     transition: transform 80ms ease;
     cursor: pointer;
   }
@@ -198,7 +206,7 @@
       inset 0 -6px 14px rgb(0 0 0 / 0.25),
       0 0 0 10px var(--color-alu-light),
       0 0 0 11px var(--color-alu-dark),
-      0 0 0 18px rgb(255 77 0 / 0.18);
+      0 0 0 18px color-mix(in srgb, var(--color-signal) 18%, transparent);
   }
   50% {
     box-shadow:
@@ -206,7 +214,7 @@
       inset 0 -6px 14px rgb(0 0 0 / 0.25),
       0 0 0 10px var(--color-alu-light),
       0 0 0 11px var(--color-alu-dark),
-      0 0 0 26px rgb(255 77 0 / 0);
+      0 0 0 26px color-mix(in srgb, var(--color-signal) 0%, transparent);
   }
 }
 
@@ -258,7 +266,11 @@
   height: 22px;
   margin-top: -8px;
   border-radius: 999px;
-  background: radial-gradient(circle at 35% 30%, #ff7a3d, var(--color-signal) 60%);
+  background: radial-gradient(
+    circle at 35% 30%,
+    color-mix(in srgb, var(--color-signal) 76%, white),
+    var(--color-signal) 60%
+  );
   box-shadow: 0 0 0 3px var(--color-alu-light), 0 2px 6px rgb(0 0 0 / 0.35);
 }
 .scrubber::-moz-range-thumb {
@@ -269,3 +281,7 @@
   background: var(--color-signal);
   box-shadow: 0 0 0 3px var(--color-alu-light), 0 2px 6px rgb(0 0 0 / 0.35);
 }
+
+/* The artist's own look. Upstream updates never change artist/, and this
+   import stays last so its @theme values replace the defaults above. */
+@import '../artist/theme.css';

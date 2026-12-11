@@ -1,0 +1,48 @@
+# Checks weekly for a new Audetic Takes release and proposes it to this fork
+# as a pull request (merge it, and the Deploy workflow ships it). Your files
+# under artist/ are always kept. The logic is in scripts/sync-upstream.sh.
+#
+# GitHub disables scheduled workflows in new forks: enable this one once on
+# the Actions tab. To let it open pull requests, allow "GitHub Actions to
+# create and approve pull requests" under Settings > Actions > General.
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "17 9 * * 1" # Mondays 09:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Upstream releases itself; only forks sync.
+    if: github.repository != 'silvabyte/AudeticTakes'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history so the merge has a merge base.
+          fetch-depth: 0
+          # The script pushes with an explicit token (see below), so do not
+          # leave GITHUB_TOKEN configured as the checkout's credential.
+          persist-credentials: false
+
+      - name: Propose the latest release
+        run: bash scripts/sync-upstream.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # GITHUB_TOKEN can never push commits that change .github/workflows/
+          # (that needs the "workflows" permission, which Actions does not
+          # grant it). When an update changes workflows, the script pushes
+          # with this optional fine-grained PAT (Contents, Pull requests and
+          # Workflows: read and write), or else opens an issue asking you to
+          # use the Sync fork button.
+          AUDETIC_SYNC_TOKEN: ${{ secrets.AUDETIC_SYNC_TOKEN }}

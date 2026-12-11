@@ -33,3 +33,16 @@ Audetic Takes is one product in the Audetic suite. One deployment serves one art
 - `bun run dev` runs `alchemy dev` with local state (no Cloudflare account) at http://localhost:1337. Alchemy needs Node 24.11+ or 22.22+.
 - `bun run deploy` deploys with state kept in Cloudflare.
 - Uploads are capped at 95 MB, under the Workers request limit.
+
+### Shipping changes to artists
+
+Artists run forks. Every change merged here reaches them through the weekly **Update Audetic Takes** pull request, which is built from the latest `vX.Y.Z` tag. The **Sync fork** fallback merges `main`. So:
+
+- **Keep `main` releasable.** Sync fork can deliver anything on it.
+- **Migrations are append-only.** Never edit, rename or delete a shipped file in `migrations/`; `bun run check:migrations` enforces this against the last tag. To drop or rename a column, release a version that stops using it first, and drop it in a later release.
+- **Never change files an artist owns after shipping them.** `artist/` is the artist's: the updater keeps their copy whenever upstream also changed it. New theme tokens need defaults in `src/styles.css` and go into `artist/theme.css` only as comments in new releases.
+- **New configuration needs a safe default.** An artist who merges without reading the notes must still get a working deploy. When a new secret is truly required, say so at the top of the CHANGELOG entry.
+- **Changing `.github/workflows/`** sends artists without `AUDETIC_SYNC_TOKEN` down the manual Sync fork path. Batch workflow changes rather than drip them.
+- **Every release gets a CHANGELOG entry written for musicians.** The update pull request shows it to them.
+- Deploys use the fixed Alchemy stage `production`, so a local `bun run deploy` and the fork's Deploy workflow update the same app.
+
