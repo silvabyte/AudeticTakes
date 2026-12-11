@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "AUDETIC_LOCAL_STATE=1 alchemy dev",
     "deploy": "alchemy deploy --stage production",
+    "logs": "alchemy logs --stage production",
     "destroy": "alchemy destroy --stage production",
     "dev:web": "vite",
     "build": "vite build",

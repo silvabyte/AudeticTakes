@@ -49,3 +49,13 @@ Artists run forks. Every change merged here reaches them through the weekly **Up
 ## Agent access
 
 Every artist capability must also be an MCP tool (`src/worker/mcp.ts`). When you add a StudioGroup endpoint or another artist action, add the tool and its entry in `studioToolCoverage` / `otherToolCoverage`; the type check and `src/worker/mcp.test.ts` fail until you do. Tools and HTTP handlers share the business logic in `src/worker/studio.ts`: never duplicate it. Keep `/llms.txt` (`src/worker/agentDocs.ts`) accurate when routes or vocabulary change.
+
+## Debugging production
+
+When the artist reports a problem ("check Cloudflare for errors"), read the live app's Workers Logs:
+
+```sh
+mise exec node@24.24.0 -- bun run logs -- --since 1h --limit 200   # or --tail to stream
+```
+
+It reads the `production` stage. Every request is logged ("Sent HTTP response" with method, path, status), and failures log their full cause in place of that message. Credentials come from `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` in the environment, or a one-time `bunx alchemy profile edit --add Cloudflare` browser login (its default scopes include Workers Observability read). Deploy runs are in the fork's GitHub Actions (`gh run list -w Deploy`).

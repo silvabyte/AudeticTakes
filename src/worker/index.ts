@@ -40,7 +40,10 @@ const makeHandler = (env: WorkerEnv) => {
     Layer.provide(HttpServer.layerServices),
   )
 
-  return HttpRouter.toWebHandler(App, { disableLogger: true }).handler
+  // NOTE: The request logger writes one line per request and the full cause
+  // of any failure to the console, which Workers Logs keeps (see
+  // alchemy.run.ts `observability`). `bun run logs` reads it back.
+  return HttpRouter.toWebHandler(App).handler
 }
 
 let cachedHandler: ReturnType<typeof makeHandler> | undefined

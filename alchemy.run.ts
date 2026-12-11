@@ -41,6 +41,15 @@ export default Alchemy.Stack(
         ARTIST_USERNAME: Config.String('ARTIST_USERNAME'),
         ARTIST_PASSWORD: Config.Redacted('ARTIST_PASSWORD'),
       },
+      // Keep every request and error in Workers Logs, so `bun run logs` (and
+      // an agent asked to "check Cloudflare for errors") can read them later.
+      // Workers Issues groups recurring failures in the dashboard.
+      observability: {
+        enabled: true,
+        headSamplingRate: 1,
+        logs: { enabled: true, invocationLogs: true, headSamplingRate: 1 },
+        issues: { enabled: true },
+      },
       assets: { runWorkerFirst: ['/api/*', '/mcp', '/llms.txt'] },
     })
 
