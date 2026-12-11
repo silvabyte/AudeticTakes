@@ -120,7 +120,7 @@ get "/accounts/$account/r2/buckets"
 if [ "$status" = 200 ]; then
   say "  ✓ Token can use R2"
 elif grep -q '10042' <<<"$body"; then
-  problem "R2 isn't turned on for this account. In the Cloudflare dashboard, open Storage & Databases → R2 and enable it (the free tier needs no charges, but Cloudflare may ask for a payment method). Then run Deploy again."
+  problem "R2 isn't turned on for this account. In the Cloudflare dashboard, open R2 Object Storage (Ctrl K finds it) and enable it (the free tier needs no charges, but Cloudflare may ask for a payment method). Then run Deploy again."
 else
   problem "The token can't use R2 ($(errors)). Edit the token and add Account → Workers R2 Storage → Edit."
 fi
