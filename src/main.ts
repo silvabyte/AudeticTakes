@@ -749,7 +749,7 @@ export const view = (model: Model, h: HtmlBuilder<Message>): Document => {
         h.main(
           [
             h.Class(
-              `mx-auto w-full max-w-5xl px-4 pt-6 ${hasPlayer ? 'pb-36' : 'pb-16'}`,
+              `mx-auto w-full max-w-5xl px-4 pt-6 ${hasPlayer ? 'pb-44' : 'pb-16'}`,
             ),
           ],
           [pageView(model, h)],

@@ -430,6 +430,11 @@ const transportKey = (
     [glyph],
   )
 
+const progressPercent = (model: Model): number =>
+  model.durationMs > 0
+    ? Math.min(100, Math.max(0, (model.positionMs / model.durationMs) * 100))
+    : 0
+
 const statusLine = (model: Model, track: Track): string =>
   Playback.match(model.playback, {
     Failed: ({ reason }) => reason,
@@ -455,89 +460,97 @@ export const view = Submodel.defineView<Model, Message>(
         ],
         [
           h.div(
-            [h.Class('panel mx-auto flex max-w-3xl items-center gap-3 p-2.5')],
+            [h.Class('panel mx-auto max-w-3xl px-2.5 pt-2.5 pb-1')],
             [
               h.div(
-                [h.Class('flex gap-1.5')],
-                [
-                  transportKey(
-                    'Previous',
-                    '⏮',
-                    Message.ClickedPrevious(),
-                    false,
-                    h,
-                  ),
-                  h.button(
-                    [
-                      h.Type('button'),
-                      h.Class('key key-signal size-11 px-0 text-base'),
-                      h.AriaLabel(isPlaying ? 'Pause' : 'Play'),
-                      h.OnClick(Message.ClickedTogglePlay()),
-                    ],
-                    [isPlaying ? '❚❚' : '▶'],
-                  ),
-                  transportKey(
-                    'Next',
-                    '⏭',
-                    Message.ClickedNext(),
-                    !hasNext(model),
-                    h,
-                  ),
-                ],
-              ),
-              h.div(
-                [h.Class('lcd min-w-0 flex-1 px-3 py-1.5')],
+                [h.Class('flex items-center gap-2 sm:gap-3')],
                 [
                   h.div(
-                    [h.Class('flex items-baseline justify-between gap-3')],
+                    [h.Class('flex shrink-0 gap-1.5')],
+                    [
+                      transportKey(
+                        'Previous',
+                        '⏮',
+                        Message.ClickedPrevious(),
+                        false,
+                        h,
+                      ),
+                      h.button(
+                        [
+                          h.Type('button'),
+                          h.Class('key key-signal size-11 px-0 text-base'),
+                          h.AriaLabel(isPlaying ? 'Pause' : 'Play'),
+                          h.OnClick(Message.ClickedTogglePlay()),
+                        ],
+                        [isPlaying ? '❚❚' : '▶'],
+                      ),
+                      transportKey(
+                        'Next',
+                        '⏭',
+                        Message.ClickedNext(),
+                        !hasNext(model),
+                        h,
+                      ),
+                    ],
+                  ),
+                  h.div(
+                    [h.Class('lcd min-w-0 flex-1 px-3 py-1.5')],
                     [
                       h.p(
                         [h.Class('truncate text-sm text-lcd-ink')],
                         [track.title],
                       ),
                       h.p(
-                        [h.Class('shrink-0 text-[11px] text-lcd-dim')],
-                        [
-                          `${formatDuration(model.positionMs)} / ${formatDuration(model.durationMs)}`,
-                        ],
-                      ),
-                    ],
-                  ),
-                  h.div(
-                    [h.Class('flex items-center gap-2')],
-                    [
-                      h.p(
                         [
                           h.Class(
-                            'shrink-0 truncate text-[10px] uppercase tracking-widest text-signal',
+                            'truncate text-[10px] uppercase tracking-widest text-signal',
                           ),
                         ],
                         [statusLine(model, track)],
                       ),
-                      h.input([
-                        h.Type('range'),
-                        h.AriaLabel('Seek'),
-                        h.Min('0'),
-                        h.Max(`${Math.max(1, Math.round(model.durationMs))}`),
-                        h.Step('100'),
-                        h.Value(`${Math.round(model.positionMs)}`),
-                        h.OnInput(value =>
-                          Message.ChangedSeekPosition({ value }),
-                        ),
-                        h.Class('h-1 min-w-0 flex-1 accent-signal'),
-                      ]),
                     ],
+                  ),
+                  h.button(
+                    [
+                      h.Type('button'),
+                      h.Class('key size-11 shrink-0 px-0'),
+                      h.AriaLabel('Close player'),
+                      h.OnClick(Message.ClickedClose()),
+                    ],
+                    ['✕'],
                   ),
                 ],
               ),
-              h.button(
+              h.div(
+                [h.Class('flex items-center gap-3 px-1')],
                 [
-                  h.Type('button'),
-                  h.Class('key size-11 px-0'),
-                  h.AriaLabel('Close player'),
-                  h.OnClick(Message.ClickedClose()),
+                  h.span(
+                    [h.Class('w-10 shrink-0 font-mono text-[11px] text-ink-soft')],
+                    [formatDuration(model.positionMs)],
+                  ),
+                  h.input([
+                    h.Type('range'),
+                    h.AriaLabel('Seek'),
+                    h.AriaValuetext(
+                      `${formatDuration(model.positionMs)} of ${formatDuration(model.durationMs)}`,
+                    ),
+                    h.Min('0'),
+                    h.Max(`${Math.max(1, Math.round(model.durationMs))}`),
+                    h.Step('100'),
+                    h.Value(`${Math.round(model.positionMs)}`),
+                    h.Style({ '--progress': `${progressPercent(model)}%` }),
+                    h.OnInput(value => Message.ChangedSeekPosition({ value })),
+                    h.Class('scrubber min-w-0 flex-1'),
+                  ]),
+                  h.span(
+                    [
+                      h.Class(
+                        'w-10 shrink-0 text-right font-mono text-[11px] text-ink-soft',
+                      ),
+                    ],
+                    [formatDuration(model.durationMs)],
+                  ),
                 ],
-                ['✕'],
               ),
             ],
           ),

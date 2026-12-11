@@ -215,3 +215,57 @@
     animation: none;
   }
 }
+
+/* Seek bar: a 44px-tall touch target around a thin track, so a thumb can
+   grab it anywhere on a phone. --progress fills the played part. */
+.scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+}
+.scrubber:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.scrubber::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--color-signal) var(--progress, 0%),
+    var(--color-alu-dark) var(--progress, 0%)
+  );
+}
+.scrubber::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-alu-dark);
+}
+.scrubber::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-signal);
+}
+.scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #ff7a3d, var(--color-signal) 60%);
+  box-shadow: 0 0 0 3px var(--color-alu-light), 0 2px 6px rgb(0 0 0 / 0.35);
+}
+.scrubber::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--color-signal);
+  box-shadow: 0 0 0 3px var(--color-alu-light), 0 2px 6px rgb(0 0 0 / 0.35);
+}
