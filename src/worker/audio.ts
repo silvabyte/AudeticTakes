@@ -3,13 +3,13 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
 import { UploadedTake, takeUploadPath } from '../shared/api'
 import { SongId, TakeId, TakeSource } from '../shared/domain'
+import { isValidAudioLink } from './audioLinks'
 import { isArtist, requireArtist } from './auth'
 import { Env } from './env'
 import { Store } from './store'
+import * as Studio from './studio'
 
 const encodeUploadedTake = Schema.encodeSync(UploadedTake)
-
-const MAX_UPLOAD_BYTES = 95 * 1024 * 1024
 
 const jsonError = (status: number, message: string) =>
   HttpServerResponse.jsonUnsafe({ error: message }, { status })
@@ -22,105 +22,44 @@ const UploadQuery = Schema.Struct({
   label: Schema.optionalKey(Schema.String),
 })
 
-const audioMimeType = (
-  contentType: string | undefined,
-): Option.Option<string> =>
-  Option.filter(
-    Option.map(Option.fromUndefinedOr(contentType), value =>
-      String.trim(value.split(';')[0] ?? ''),
-    ),
-    value =>
-      value.startsWith('audio/') ||
-      value === 'video/webm' ||
-      value === 'video/mp4',
-  )
-
 const uploadTake = Effect.gen(function* () {
   yield* requireArtist
-  const env = yield* Env
-  const store = yield* Store
   const request = yield* HttpServerRequest.HttpServerRequest
   const query = yield* HttpServerRequest.schemaSearchParams(UploadQuery)
+  const contentType = request.headers['content-type']
 
-  const maybeMimeType = audioMimeType(request.headers['content-type'])
-  if (Option.isNone(maybeMimeType)) {
+  // NOTE: Refuse what is certainly wrong before reading the body.
+  if (Option.isNone(Studio.audioMimeType(contentType))) {
     return jsonError(415, 'Send an audio file.')
   }
   const declaredLength = Number(request.headers['content-length'] ?? '0')
-  if (declaredLength > MAX_UPLOAD_BYTES) {
-    return jsonError(413, 'Audio files are limited to 95 MB.')
+  if (declaredLength > Studio.MAX_UPLOAD_BYTES) {
+    return jsonError(413, Studio.tooLarge.message)
   }
 
-  const song = yield* Option.match(Option.fromUndefinedOr(query.songId), {
-    onSome: songId =>
-      store.findSong(songId).pipe(
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail('missing-song' as const),
-            onSome: Effect.succeed,
-          }),
-        ),
-      ),
-    onNone: () => {
-      const title = String.trim(query.title ?? '')
-      return store.createSong(String.isEmpty(title) ? 'Untitled idea' : title)
-    },
-  })
-
-  const body = yield* request.arrayBuffer
-  if (body.byteLength === 0) {
-    return jsonError(400, 'The audio file is empty.')
-  }
-  if (body.byteLength > MAX_UPLOAD_BYTES) {
-    return jsonError(413, 'Audio files are limited to 95 MB.')
-  }
-
-  const takeId = TakeId.make(crypto.randomUUID())
-  const audioKey = `takes/${song.id}/${takeId}`
-  yield* Effect.promise(() =>
-    env.AUDIO.put(audioKey, body, {
-      httpMetadata: { contentType: maybeMimeType.value },
-    }),
-  )
-
-  const take = yield* store.addTake({
-    takeId,
-    songId: song.id,
+  const uploaded = yield* Studio.addTake({
+    maybeSongId: Option.fromUndefinedOr(query.songId),
+    maybeTitle: Option.fromUndefinedOr(query.title),
+    mimeType: contentType,
+    audio: yield* request.arrayBuffer,
     source: query.source ?? 'Upload',
-    mimeType: maybeMimeType.value,
-    sizeBytes: body.byteLength,
-    maybeDurationMs: Option.map(
-      Option.fromUndefinedOr(query.durationMs),
-      Math.round,
-    ),
-    maybeLabel: Option.filter(
-      Option.map(Option.fromUndefinedOr(query.label), String.trim),
-      String.isNonEmpty,
-    ),
-    audioKey,
+    maybeDurationMs: Option.fromUndefinedOr(query.durationMs),
+    maybeLabel: Option.fromUndefinedOr(query.label),
   })
-  const updatedSong = yield* store.findSong(song.id)
-
-  return yield* HttpServerResponse.json(
-    encodeUploadedTake({
-      song: Option.getOrElse(updatedSong, () => song),
-      take,
-    }),
-    { status: 201 },
-  )
+  return yield* HttpServerResponse.json(encodeUploadedTake(uploaded), {
+    status: 201,
+  })
 }).pipe(
   Effect.catchTags({
     NotSignedIn: () => Effect.succeed(jsonError(401, 'Sign in first.')),
     NotAllowed: () => Effect.succeed(jsonError(403, 'Artists only.')),
+    NotFound: () =>
+      Effect.succeed(jsonError(404, 'That song no longer exists.')),
+    UploadRejected: ({ status, message }) =>
+      Effect.succeed(jsonError(status, message)),
     SchemaError: () => Effect.succeed(jsonError(400, 'Bad upload request.')),
   }),
-  Effect.catch(error =>
-    Effect.succeed(
-      error === 'missing-song'
-        ? jsonError(404, 'That song no longer exists.')
-        : jsonError(500, 'Upload failed.'),
-    ),
-  ),
+  Effect.catch(() => Effect.succeed(jsonError(500, 'Upload failed.'))),
 )
 
 interface ByteRange {
@@ -152,6 +91,27 @@ const parseRange = (
   return Option.some({ offset: start, length: end - start + 1 })
 }
 
+const SignedLinkQuery = Schema.Struct({
+  expires: Schema.String,
+  signature: Schema.String,
+})
+
+// Whether the request carries a signed link for this take, and if so whether
+// it is valid and unexpired.
+const signedLinkStatus = (takeId: TakeId) =>
+  Effect.gen(function* () {
+    const maybeLink = yield* HttpServerRequest.schemaSearchParams(
+      SignedLinkQuery,
+    ).pipe(Effect.option)
+    if (Option.isNone(maybeLink)) {
+      return 'Absent' as const
+    }
+    const { expires, signature } = maybeLink.value
+    return (yield* isValidAudioLink(takeId, expires, signature))
+      ? ('Valid' as const)
+      : ('Invalid' as const)
+  })
+
 const streamTake = Effect.gen(function* () {
   const env = yield* Env
   const store = yield* Store
@@ -166,12 +126,15 @@ const streamTake = Effect.gen(function* () {
   }
   const { take, song, audioKey } = maybeStored.value
 
-  const viewerIsArtist = yield* isArtist
+  const linkStatus = yield* signedLinkStatus(params.takeId)
+  const viewerIsArtist = linkStatus === 'Valid' || (yield* isArtist)
   const isPublic =
     song.status === 'Released' &&
     Option.contains(song.maybePrimaryTakeId, take.id)
   if (!viewerIsArtist && !isPublic) {
-    return jsonError(404, 'Take not found.')
+    return linkStatus === 'Invalid'
+      ? jsonError(403, 'This audio link is invalid or has expired.')
+      : jsonError(404, 'Take not found.')
   }
 
   const maybeRange = parseRange(request.headers['range'], take.sizeBytes)

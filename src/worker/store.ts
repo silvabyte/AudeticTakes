@@ -2,6 +2,8 @@ import { Array, Clock, Context, Effect, Layer, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
 import {
+  type AgentKey,
+  AgentKeyId,
   Album,
   AlbumId,
   Fan,
@@ -75,6 +77,22 @@ interface SessionRow {
   readonly subject: string
   readonly expires_at: number
 }
+
+interface AgentKeyRow {
+  readonly id: string
+  readonly name: string
+  readonly prefix: string
+  readonly created_at: number
+  readonly last_used_at: number | null
+}
+
+const toAgentKey = (row: AgentKeyRow): AgentKey => ({
+  id: AgentKeyId.make(row.id),
+  name: row.name,
+  prefix: row.prefix,
+  createdAt: row.created_at,
+  maybeLastUsedAt: Option.fromNullOr(row.last_used_at),
+})
 
 const toSong = (row: SongRow): Song => ({
   id: SongId.make(row.id),
@@ -161,6 +179,12 @@ export interface SongPatch {
   readonly status?: ReleaseStatus
   readonly maybeAlbumId?: Option.Option<AlbumId>
   readonly primaryTakeId?: TakeId
+}
+
+export interface NewAgentKey {
+  readonly name: string
+  readonly prefix: string
+  readonly tokenHash: string
 }
 
 export interface StoredTake {
@@ -541,6 +565,75 @@ const make = Effect.gen(function* () {
     Effect.asVoid,
   )
 
+  // The newest lyric version of every song whose current lyrics are not blank.
+  const songIdsWithLyrics = sql<{ readonly song_id: string }>`
+    SELECT song_id FROM lyric_versions AS latest
+    WHERE created_at = (
+      SELECT MAX(created_at) FROM lyric_versions WHERE song_id = latest.song_id
+    ) AND TRIM(body) <> ''
+  `.pipe(
+    orDie,
+    Effect.map(
+      rows => new Set(Array.map(rows, row => SongId.make(row.song_id))),
+    ),
+  )
+
+  const listAgentKeys = sql<AgentKeyRow>`
+    SELECT id, name, prefix, created_at, last_used_at FROM agent_keys
+    ORDER BY created_at DESC
+  `.pipe(orDie, Effect.map(Array.map(toAgentKey)))
+
+  const createAgentKey = (input: NewAgentKey) =>
+    Effect.gen(function* () {
+      const id = yield* newId
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* sql<AgentKeyRow>`
+        INSERT INTO agent_keys (id, name, prefix, token_hash, created_at)
+        VALUES (${id}, ${input.name}, ${input.prefix}, ${input.tokenHash}, ${now})
+        RETURNING id, name, prefix, created_at, last_used_at
+      `.pipe(orDie)
+      return toAgentKey(rows[0]!)
+    })
+
+  const deleteAgentKey = (agentKeyId: AgentKeyId) =>
+    sql<{ readonly id: string }>`
+      DELETE FROM agent_keys WHERE id = ${agentKeyId} RETURNING id
+    `.pipe(orDie, Effect.map(Array.isReadonlyArrayNonEmpty))
+
+  const findAgentKeyByHash = (tokenHash: string) =>
+    sql<AgentKeyRow>`
+      SELECT id, name, prefix, created_at, last_used_at FROM agent_keys
+      WHERE token_hash = ${tokenHash}
+    `.pipe(
+      orDie,
+      Effect.map(rows => Option.map(Array.head(rows), toAgentKey)),
+    )
+
+  const touchAgentKey = (agentKeyId: AgentKeyId, now: number) =>
+    sql`UPDATE agent_keys SET last_used_at = ${now} WHERE id = ${agentKeyId}`.pipe(
+      orDie,
+      Effect.asVoid,
+    )
+
+  // Returns the stored value for `key`, storing `makeInitial()` first when
+  // there is none. Concurrent first calls agree on whichever value won.
+  const settingOrInit = (key: string, makeInitial: () => string) =>
+    Effect.gen(function* () {
+      const select = sql<{ readonly value: string }>`
+        SELECT value FROM settings WHERE key = ${key}
+      `.pipe(orDie)
+      const existing = yield* select
+      if (existing[0] !== undefined) {
+        return existing[0].value
+      }
+      yield* sql`
+        INSERT INTO settings (key, value) VALUES (${key}, ${makeInitial()})
+        ON CONFLICT (key) DO NOTHING
+      `.pipe(orDie)
+      const stored = yield* select
+      return stored[0]!.value
+    })
+
   return {
     library,
     listSongs,
@@ -571,6 +664,13 @@ const make = Effect.gen(function* () {
     findSession,
     deleteSession,
     pruneSessions,
+    songIdsWithLyrics,
+    listAgentKeys,
+    createAgentKey,
+    deleteAgentKey,
+    findAgentKeyByHash,
+    touchAgentKey,
+    settingOrInit,
   }
 })
 

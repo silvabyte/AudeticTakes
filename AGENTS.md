@@ -45,3 +45,7 @@ Artists run forks. Every change merged here reaches them through the weekly **Up
 - **Changing `.github/workflows/`** sends artists without `AUDETIC_SYNC_TOKEN` down the manual Sync fork path. Batch workflow changes rather than drip them.
 - **Every release gets a CHANGELOG entry written for musicians.** The update pull request shows it to them.
 - Deploys use the fixed Alchemy stage `production`, so a local `bun run deploy` and the fork's Deploy workflow update the same app.
+
+## Agent access
+
+Every artist capability must also be an MCP tool (`src/worker/mcp.ts`). When you add a StudioGroup endpoint or another artist action, add the tool and its entry in `studioToolCoverage` / `otherToolCoverage`; the type check and `src/worker/mcp.test.ts` fail until you do. Tools and HTTP handlers share the business logic in `src/worker/studio.ts`: never duplicate it. Keep `/llms.txt` (`src/worker/agentDocs.ts`) accurate when routes or vocabulary change.

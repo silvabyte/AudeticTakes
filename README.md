@@ -48,6 +48,18 @@ Open the URL, go to `/signin`, and sign in. Change your name and tagline under *
 
 Colors and fonts live in [`artist/`](artist/README.md). Updates never touch that folder. Commit a change there, and the Deploy workflow ships it.
 
+### Connect your AI agent
+
+Let an AI agent (Claude, Grok, ChatGPT, Cursor or your own bot) manage your songs for you: find a song and add its lyrics, read lyrics back, add takes, pick the primary take, release songs, organize albums.
+
+1. Sign in and open **Setup → Agents**.
+2. Name a key after the agent (say "Grok") and click **Create**. Copy the key: it's shown only once.
+3. Pick your agent's tab and paste the ready-made setup. The key is already filled in.
+
+Under the hood your app serves an [MCP](https://modelcontextprotocol.io) server at `/mcp`, the JSON API described at `/api/openapi.json`, and a short guide for models at `/llms.txt`. Agents send the key as `Authorization: Bearer <key>`. A key can do everything you can except manage keys, and revoking it cuts the agent off at once.
+
+Chat apps whose connectors only take a URL and then ask you to sign in (OAuth) aren't supported yet. That's on the roadmap.
+
 ### Getting updates
 
 Every Monday your fork checks for a new Audetic Takes release. When there is one, it opens a pull request named **Update Audetic Takes to vX.Y.Z**. The pull request lists what changed and keeps your `artist/` files as they are. **Merge it, and the Deploy workflow ships the update.** Your songs, takes and fans carry over: database changes apply themselves during the deploy. You can also check for a release right away from **Sync upstream** on the Actions tab.
@@ -113,6 +125,8 @@ Releasing: add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`, commit it,
 ## Roadmap
 
 - Hosted setup: Audetic deploys and updates your copy for you
+- Custom domains: set one `CUSTOM_DOMAIN` variable and the deploy connects your own domain (like `wahini.com`)
+- Sign-in (OAuth) for agent connectors in chat apps that only take a URL
 - Fan-gated listening (sign up to hear)
 - Support: Stripe tips and memberships (one-time, monthly, annual)
 - Waveforms, trimming and take comparison

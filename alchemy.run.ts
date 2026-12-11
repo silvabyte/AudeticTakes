@@ -41,7 +41,7 @@ export default Alchemy.Stack(
         ARTIST_USERNAME: Config.String('ARTIST_USERNAME'),
         ARTIST_PASSWORD: Config.Redacted('ARTIST_PASSWORD'),
       },
-      assets: { runWorkerFirst: ['/api/*'] },
+      assets: { runWorkerFirst: ['/api/*', '/mcp', '/llms.txt'] },
     })
 
     return { url: site.url.as<string>() }

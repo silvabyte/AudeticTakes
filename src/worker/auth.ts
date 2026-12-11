@@ -8,8 +8,9 @@ import {
   NotAllowed,
   NotSignedIn,
 } from '../shared/api'
-import { FanId, Viewer } from '../shared/domain'
+import { type AgentKey, FanId, Viewer } from '../shared/domain'
 import {
+  AGENT_KEY_PREFIX,
   hashPassword,
   newSessionToken,
   sha256,
@@ -29,8 +30,80 @@ const cookieOptions = (request: HttpServerRequest.HttpServerRequest) => ({
   path: '/',
 })
 
+// AGENT KEYS
+// NOTE: A request with an Authorization header is authenticated by that header
+// alone: its cookies are never read, so a bearer request cannot ride on a
+// browser session and needs no CSRF check.
+
+const LAST_USED_RESOLUTION = Duration.minutes(1)
+
+const BEARER_PATTERN = /^Bearer\s+(\S+)\s*$/i
+
+// The token of `Authorization: Bearer <token>`. A bare `Authorization: aud_...`
+// is accepted too, because some agent platforms send the key without a scheme.
+export const bearerToken = (
+  authorization: string | null | undefined,
+): Option.Option<string> =>
+  Option.flatMap(Option.fromNullishOr(authorization), header => {
+    const trimmed = String.trim(header)
+    return trimmed.startsWith(AGENT_KEY_PREFIX) && !/\s/.test(trimmed)
+      ? Option.some(trimmed)
+      : Option.fromNullishOr(BEARER_PATTERN.exec(trimmed)?.[1])
+  })
+
+export const isBearerRequest = (authorization: string | null): boolean =>
+  Option.isSome(bearerToken(authorization))
+
+// Resolves an agent key secret to its key, recording when it was last used at
+// most once per LAST_USED_RESOLUTION so ordinary calls stay read-only.
+export const authenticateAgentKey = (secret: string) =>
+  Effect.gen(function* () {
+    if (!secret.startsWith(AGENT_KEY_PREFIX)) {
+      return Option.none<AgentKey>()
+    }
+    const store = yield* Store
+    const maybeKey = yield* store.findAgentKeyByHash(yield* sha256(secret))
+    if (Option.isNone(maybeKey)) {
+      return maybeKey
+    }
+    const key = maybeKey.value
+    const now = yield* Clock.currentTimeMillis
+    const isStale = Option.match(key.maybeLastUsedAt, {
+      onNone: () => true,
+      onSome: lastUsedAt =>
+        now - lastUsedAt >= Duration.toMillis(LAST_USED_RESOLUTION),
+    })
+    if (isStale) {
+      yield* store.touchAgentKey(key.id, now)
+    }
+    return maybeKey
+  })
+
+// VIEWER
+
+type Credential = 'None' | 'Session' | 'AgentKey'
+
+interface Authentication {
+  readonly viewer: Viewer
+  readonly credential: Credential
+}
+
+const visitor: Authentication = {
+  viewer: Viewer.Visitor(),
+  credential: 'None',
+}
+
+const authorizationHeader = HttpServerRequest.HttpServerRequest.pipe(
+  Effect.map(request =>
+    Option.fromUndefinedOr(request.headers['authorization']),
+  ),
+)
+
 const sessionTokenHash = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
+  if (Option.isSome(yield* authorizationHeader)) {
+    return Option.none<string>()
+  }
   const maybeToken = Option.fromUndefinedOr(request.cookies[SESSION_COOKIE])
   if (Option.isNone(maybeToken)) {
     return Option.none<string>()
@@ -38,36 +111,84 @@ const sessionTokenHash = Effect.gen(function* () {
   return Option.some(yield* sha256(maybeToken.value))
 })
 
-export const currentViewer = Effect.gen(function* () {
+const authenticateHeader = (authorization: string) =>
+  Effect.gen(function* () {
+    const env = yield* Env
+    const maybeToken = bearerToken(authorization)
+    if (Option.isNone(maybeToken)) {
+      return visitor
+    }
+    const maybeKey = yield* authenticateAgentKey(maybeToken.value)
+    return Option.match(maybeKey, {
+      onNone: () => visitor,
+      onSome: (): Authentication => ({
+        viewer: Viewer.Artist({ username: env.ARTIST_USERNAME }),
+        credential: 'AgentKey',
+      }),
+    })
+  })
+
+const authenticateSession = Effect.gen(function* () {
   const store = yield* Store
   const maybeHash = yield* sessionTokenHash
   if (Option.isNone(maybeHash)) {
-    return Viewer.Visitor()
+    return visitor
   }
   const maybeSession = yield* store.findSession(maybeHash.value)
   if (Option.isNone(maybeSession)) {
-    return Viewer.Visitor()
+    return visitor
   }
   const session = maybeSession.value
   if (session.role === 'Artist') {
-    return Viewer.Artist({ username: session.subject })
+    return {
+      viewer: Viewer.Artist({ username: session.subject }),
+      credential: 'Session',
+    } satisfies Authentication
   }
   const maybeFan = yield* store.findFanById(session.subject)
   return Option.match(maybeFan, {
-    onNone: () => Viewer.Visitor(),
-    onSome: fan =>
-      Viewer.Fan({
+    onNone: () => visitor,
+    onSome: (fan): Authentication => ({
+      viewer: Viewer.Fan({
         id: fan.id,
         username: fan.username,
         fullName: fan.fullName,
       }),
+      credential: 'Session',
+    }),
   })
 })
+
+const authenticate = Effect.gen(function* () {
+  const maybeAuthorization = yield* authorizationHeader
+  return Option.isSome(maybeAuthorization)
+    ? yield* authenticateHeader(maybeAuthorization.value)
+    : yield* authenticateSession
+})
+
+export const currentViewer = authenticate.pipe(
+  Effect.map(({ viewer }) => viewer),
+)
 
 export const requireArtist = currentViewer.pipe(
   Effect.flatMap(viewer =>
     Viewer.match<Effect.Effect<string, NotSignedIn | NotAllowed>>(viewer, {
       Artist: ({ username }) => Effect.succeed(username),
+      Fan: () => Effect.fail(new NotAllowed()),
+      Visitor: () => Effect.fail(new NotSignedIn()),
+    }),
+  ),
+)
+
+// The artist signed in from a browser. Agent keys are refused, so an agent
+// can never mint or revoke keys.
+export const requireArtistSession = authenticate.pipe(
+  Effect.flatMap(({ viewer, credential }) =>
+    Viewer.match<Effect.Effect<string, NotSignedIn | NotAllowed>>(viewer, {
+      Artist: ({ username }) =>
+        credential === 'Session'
+          ? Effect.succeed(username)
+          : Effect.fail(new NotAllowed()),
       Fan: () => Effect.fail(new NotAllowed()),
       Visitor: () => Effect.fail(new NotSignedIn()),
     }),

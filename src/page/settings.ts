@@ -1,5 +1,5 @@
 import { Array, Effect, Option, Schema } from 'effect'
-import { AsyncData, Command, Submodel, type Update } from 'foldkit'
+import { AsyncData, Command, Submodel, Update } from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineTaggedUnion } from 'foldkit/schema'
@@ -10,6 +10,7 @@ import { appVersion, changelogUrl } from '../appVersion'
 import { streamRouter } from '../route'
 import { Fan, Profile } from '../shared/domain'
 import { asyncView, formatDate, pageHeaderView } from '../ui'
+import * as AgentAccess from './agentAccess'
 
 // MODEL
 
@@ -27,6 +28,7 @@ export const Model = Schema.Struct({
   profile: ProfileForm,
   maybeSavedNotice: Schema.Option(Schema.String),
   fans: FansData.schema,
+  agentAccess: AgentAccess.Model,
 })
 export type Model = typeof Model.Type
 
@@ -42,6 +44,7 @@ export const Message = defineMessageUnion({
   FailedSaveProfile: { reason: Schema.String },
   SucceededLoadFans: { fans: Schema.Array(Fan) },
   FailedLoadFans: { reason: Schema.String },
+  GotAgentAccessMessage: { message: AgentAccess.Message },
 })
 export type Message = typeof Message.Type
 
@@ -89,14 +92,28 @@ const LoadFans = Command.define('LoadFans', {
 
 // INIT
 
-export const init = (): Update.Return<Model, Message> => ({
-  model: {
-    profile: ProfileForm.Loading(),
-    maybeSavedNotice: Option.none(),
-    fans: FansData.Loading(),
-  },
-  commands: [LoadProfile(), LoadFans()],
-})
+const toGotAgentAccessMessage = (message: AgentAccess.Message): Message =>
+  Message.GotAgentAccessMessage({ message })
+
+export const init = (): Update.Return<Model, Message> => {
+  const agentAccessInit = AgentAccess.init()
+  return {
+    model: {
+      profile: ProfileForm.Loading(),
+      maybeSavedNotice: Option.none(),
+      fans: FansData.Loading(),
+      agentAccess: agentAccessInit.model,
+    },
+    commands: [
+      LoadProfile(),
+      LoadFans(),
+      ...Command.mapMessages(
+        agentAccessInit.commands ?? [],
+        toGotAgentAccessMessage,
+      ),
+    ],
+  }
+}
 
 // UPDATE
 
@@ -119,6 +136,14 @@ const editing = (
     Saving: () => model,
     Failed: () => model,
   })
+
+const foldAgentAccess = Update.foldChild({
+  update: AgentAccess.update,
+  read: (model: Model) => Option.some(model.agentAccess),
+  write: (model, nextAgentAccess) =>
+    modifyFields(model, { agentAccess: () => nextAgentAccess }),
+  toParentMessage: toGotAgentAccessMessage,
+})
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
@@ -191,6 +216,8 @@ export const update = (model: Model, message: Message) =>
         fans: () => FansData.Failure({ error: reason }),
       }),
     }),
+    GotAgentAccessMessage: ({ message: agentAccessMessage }) =>
+      foldAgentAccess(model, agentAccessMessage),
   })
 
 // VIEW
@@ -366,6 +393,12 @@ export const view = Submodel.defineView<Model, Message>((model, h): Html =>
           asyncView(model.fans, fans => fansView(fans, h), h),
         ],
       ),
+      h.submodel({
+        slotId: 'agent-access',
+        model: model.agentAccess,
+        view: AgentAccess.view,
+        toParentMessage: toGotAgentAccessMessage,
+      }),
       versionView(h),
     ],
   ),

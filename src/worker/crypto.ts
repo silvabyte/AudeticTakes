@@ -10,7 +10,7 @@ const toBase64Url = (bytes: Uint8Array): string =>
     .replaceAll('/', '_')
     .replaceAll('=', '')
 
-const fromBase64Url = (value: string): Uint8Array => {
+export const fromBase64Url = (value: string): Uint8Array => {
   const base64 = value.replaceAll('-', '+').replaceAll('_', '/')
   const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))
   return Uint8Array.from(binary, character => character.charCodeAt(0))
@@ -74,3 +74,35 @@ export const sha256 = (value: string) =>
   Effect.promise(() =>
     crypto.subtle.digest('SHA-256', encoder.encode(value)),
   ).pipe(Effect.map(digest => toBase64Url(new Uint8Array(digest))))
+
+// AGENT KEYS
+
+export const AGENT_KEY_PREFIX = 'aud_'
+
+export const newAgentKeySecret = (): string =>
+  `${AGENT_KEY_PREFIX}${toBase64Url(randomBytes(32))}`
+
+// The part of a secret shown in Setup so the artist can tell keys apart.
+export const agentKeyDisplayPrefix = (secret: string): string =>
+  secret.slice(0, AGENT_KEY_PREFIX.length + 8)
+
+// SIGNED LINKS
+
+export const newSigningSecret = (): string => toBase64Url(randomBytes(32))
+
+export const hmacSha256 = (secret: string, message: string) =>
+  Effect.promise(async () => {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    )
+    const signature = await crypto.subtle.sign(
+      'HMAC',
+      key,
+      encoder.encode(message),
+    )
+    return toBase64Url(new Uint8Array(signature))
+  })

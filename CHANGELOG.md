@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A check that database migrations are only ever added, never edited, so updates can't break your data.
 - Before deploying, a Cloudflare check lists in plain words anything your account or token is missing, and gives a new account its `workers.dev` address.
 - Simpler setup: one link creates a Cloudflare token with every permission filled in, and a finished deploy shows your app's address in the run summary.
+- Agent access: create a key under Setup → Agents and let an AI agent (Claude, Grok, ChatGPT, Cursor or your own bot) manage your songs, lyrics, takes, albums and releases. Ready-to-paste setup for each agent.
+- Your app now serves an MCP server at `/mcp`, its API description at `/api/openapi.json`, and a guide for AI models at `/llms.txt`.
 
 ### Changed
 

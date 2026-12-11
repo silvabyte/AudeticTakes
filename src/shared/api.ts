@@ -2,9 +2,12 @@ import { Schema } from 'effect'
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from 'effect/http-api'
 
 import {
+  AgentKey,
+  AgentKeyId,
   Album,
   AlbumId,
   Catalog,
+  CreatedAgentKey,
   Fan,
   Library,
   LyricVersion,
@@ -89,6 +92,9 @@ export type AlbumChanges = typeof AlbumChanges.Type
 
 export const LyricsDraft = Schema.Struct({ body: Schema.String })
 export type LyricsDraft = typeof LyricsDraft.Type
+
+export const AgentKeyDraft = Schema.Struct({ name: Schema.String })
+export type AgentKeyDraft = typeof AgentKeyDraft.Type
 
 // GROUPS
 
@@ -200,10 +206,35 @@ export class StudioGroup extends HttpApiGroup.make('studio')
     }),
   ) {}
 
+// NOTE: Agent keys are managed only from a signed-in browser session. A request
+// authenticated with an agent key gets NotAllowed here, so an agent can never
+// mint or revoke keys.
+export class AgentKeysGroup extends HttpApiGroup.make('agentKeys')
+  .add(
+    HttpApiEndpoint.get('list', '/agent-keys', {
+      success: Schema.Array(AgentKey),
+      error: ArtistOnly,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post('create', '/agent-keys', {
+      payload: AgentKeyDraft,
+      success: CreatedAgentKey,
+      error: [...ArtistOnly, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete('revoke', '/agent-keys/:agentKeyId', {
+      params: { agentKeyId: AgentKeyId },
+      error: [...ArtistOnly, NotFound],
+    }),
+  ) {}
+
 export class AudeticApi extends HttpApi.make('AudeticTakes')
   .add(SessionGroup)
   .add(PublicGroup)
   .add(StudioGroup)
+  .add(AgentKeysGroup)
   .prefix('/api') {}
 
 // AUDIO ROUTES
@@ -216,3 +247,11 @@ export type UploadedTake = typeof UploadedTake.Type
 export const takeUploadPath = '/api/takes'
 export const takeAudioPath = (takeId: TakeId): string =>
   `/api/takes/${encodeURIComponent(takeId)}/audio`
+
+// AGENT ACCESS
+// NOTE: Served by the Worker for AI agents. The Setup page shows these as full
+// URLs on the app's own origin.
+
+export const mcpPath = '/mcp'
+export const openApiPath = '/api/openapi.json'
+export const llmsTxtPath = '/llms.txt'

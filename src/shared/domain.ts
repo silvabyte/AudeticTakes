@@ -18,6 +18,9 @@ export type LyricVersionId = typeof LyricVersionId.Type
 export const FanId = Schema.String.pipe(Schema.brand('FanId'))
 export type FanId = typeof FanId.Type
 
+export const AgentKeyId = Schema.String.pipe(Schema.brand('AgentKeyId'))
+export type AgentKeyId = typeof AgentKeyId.Type
+
 // RELEASE
 
 export const ReleaseStatus = Schema.Literals(['Private', 'Shadow', 'Released'])
@@ -171,6 +174,28 @@ export type Fan = typeof Fan.Type
 // FORMATTING
 
 const pad2 = (value: number): string => String(value).padStart(2, '0')
+
+// AGENT KEY
+// NOTE: An agent key lets an AI agent act as the artist over MCP (/mcp) or the
+// JSON API (Authorization: Bearer <secret>). Only its SHA-256 hash is stored;
+// `prefix` is the first characters of the secret, shown so the artist can tell
+// keys apart.
+
+export const AgentKey = Schema.Struct({
+  id: AgentKeyId,
+  name: Schema.String,
+  prefix: Schema.String,
+  createdAt: Schema.Number,
+  maybeLastUsedAt: Schema.OptionFromNullOr(Schema.Number),
+})
+export type AgentKey = typeof AgentKey.Type
+
+// The one response that carries the secret. It is never shown again.
+export const CreatedAgentKey = Schema.Struct({
+  key: AgentKey,
+  secret: Schema.String,
+})
+export type CreatedAgentKey = typeof CreatedAgentKey.Type
 
 export const formatDuration = (milliseconds: number): string => {
   const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000))
