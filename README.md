@@ -19,11 +19,13 @@ Each deployment belongs to one artist. There are no shared tenants: you deploy y
 You need a GitHub account and a Cloudflare account. Cloudflare's free plan covers small catalogs. There is nothing to install.
 
 1. **Fork** this repository on GitHub, then open the **Actions** tab of your fork and enable workflows.
-2. **Get Cloudflare ready.** In the Cloudflare dashboard:
-   - Open **Workers & Pages** once. A new account is asked to pick a `workers.dev` subdomain, which is where your app will live.
-   - Open **R2** and enable it. The free tier is enough, though Cloudflare may ask for a payment method.
-   - Under _My Profile → API Tokens_, create a token from the **Edit Cloudflare Workers** template. Add **Account → D1 → Edit** and **Account → Secrets Store → Edit**, and under _Account Resources_ select your account.
-   - Copy your **Account ID** from the account home page (the ⋯ menu next to the account name).
+2. **Get Cloudflare ready.** In the Cloudflare dashboard (the quick search, Ctrl K, finds each page by name):
+   - Open **R2 Object Storage** and enable it. The free tier is enough, though Cloudflare may ask for a payment method.
+   - Open **API Tokens** (under your profile), create a token from the **Edit Cloudflare Workers** template, and add two permissions: **Account → D1 → Edit** and **Account → Secrets Store → Edit**. Under _Account Resources_, select your account.
+   - Copy your **Account ID** from **Account home** (the ⋯ menu next to the account name).
+
+   The first deploy also gives a new account its `workers.dev` address, where the app will live. It's named after your fork (for example `yourname-yourband.workers.dev`) unless you set `WORKERS_SUBDOMAIN` below.
+
 3. **Add your settings** in your fork under _Settings → Secrets and variables → Actions_:
 
    | Kind     | Name                    | Value                               |
@@ -33,6 +35,7 @@ You need a GitHub account and a Cloudflare account. Cloudflare's free plan cover
    | Secret   | `ARTIST_USERNAME`       | the username you'll sign in with    |
    | Secret   | `ARTIST_PASSWORD`       | a long password                     |
    | Variable | `ARTIST_NAME`           | your artist or band name (optional) |
+   | Variable | `WORKERS_SUBDOMAIN`     | your `workers.dev` name (optional)  |
 
 4. Under _Settings → Actions → General_, turn on **Allow GitHub Actions to create and approve pull requests**. This lets updates arrive as pull requests.
 5. **Deploy:** on the Actions tab, open **Deploy** and click **Run workflow**. When it finishes, the log shows your app's URL. If Cloudflare isn't ready, the **Check Cloudflare** step fails first and lists exactly what to fix.

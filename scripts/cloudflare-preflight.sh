@@ -72,13 +72,31 @@ case "$status" in
   *) problem "Unexpected response listing Workers (HTTP $status: $(errors))." ;;
 esac
 
-# 3. The workers.dev subdomain. Brand-new accounts don't have one until
-#    Workers is opened once in the dashboard, and the app is served there.
+# 3. The workers.dev subdomain, where the app is served. Brand-new accounts
+#    don't have one, and the dashboard no longer always asks for one, so claim
+#    it here: WORKERS_SUBDOMAIN if set, else "<owner>-<repo>" from GitHub.
 get "/accounts/$account/workers/subdomain"
-if [ "$status" = 200 ] && [ -n "$(jq -r '.result.subdomain // empty' <<<"$body")" ]; then
-  say "  ✓ workers.dev subdomain: $(jq -r '.result.subdomain' <<<"$body").workers.dev"
+current="$(jq -r '.result.subdomain // empty' <<<"$body" 2>/dev/null)"
+if [ "$status" = 200 ] && [ -n "$current" ]; then
+  say "  ✓ workers.dev subdomain: $current.workers.dev"
 elif [ "$status" = 404 ] || [ "$status" = 200 ]; then
-  problem "This account has no workers.dev subdomain yet. In the Cloudflare dashboard, open Compute (Workers) → Workers & Pages once; Cloudflare asks you to pick a subdomain. Then run Deploy again."
+  wanted="${WORKERS_SUBDOMAIN:-${GITHUB_REPOSITORY:-}}"
+  # Lowercase letters, digits and dashes, no leading/trailing dash, ≤ 63.
+  wanted="$(printf '%s' "$wanted" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | tr -s '-' | sed 's/^-*//; s/-*$//' | cut -c1-63 | sed 's/-*$//')"
+  if [ -z "$wanted" ]; then
+    problem "This account has no workers.dev subdomain yet. Set the WORKERS_SUBDOMAIN repository variable to the name you want (your app will live at <name>.workers.dev), then run Deploy again."
+  else
+    out="$(curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" \
+      -H 'Content-Type: application/json' --data "{\"subdomain\":\"$wanted\"}" \
+      "$API/accounts/$account/workers/subdomain" 2>&1)" || true
+    status="${out##*$'\n'}"
+    body="${out%$'\n'*}"
+    if [ "$status" = 200 ]; then
+      say "  ✓ Claimed the workers.dev subdomain: $wanted.workers.dev"
+    else
+      problem "This account has no workers.dev subdomain, and claiming \"$wanted\" failed ($(errors)). The name may be taken: set the WORKERS_SUBDOMAIN repository variable to another name (letters, digits and dashes), then run Deploy again."
+    fi
+  fi
 else
   problem "The token can't read the account's workers.dev subdomain ($(errors)). Give it Account → Workers Scripts → Edit."
 fi

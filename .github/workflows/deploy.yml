@@ -4,7 +4,7 @@
 # Setup, in your fork's Settings > Secrets and variables > Actions:
 #   Secrets:   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
 #              ARTIST_USERNAME, ARTIST_PASSWORD
-#   Variable:  ARTIST_NAME (optional)
+#   Variables: ARTIST_NAME, WORKERS_SUBDOMAIN (both optional)
 name: Deploy
 
 on:
@@ -45,7 +45,8 @@ jobs:
         uses: actions/checkout@v4
 
       # Fail fast, with plain-language fixes, when the token or account isn't
-      # ready (missing permissions, no workers.dev subdomain, R2 not enabled).
+      # ready (missing permissions, R2 not enabled). Also claims a workers.dev
+      # subdomain for a brand-new account.
       # Alchemy's own errors at this stage hide the cause.
       - if: steps.config.outputs.configured == 'true'
         name: Check Cloudflare
@@ -53,6 +54,8 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Claimed when the account has no workers.dev subdomain yet.
+          WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
 
       - if: steps.config.outputs.configured == 'true'
         uses: oven-sh/setup-bun@v2
