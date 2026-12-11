@@ -1,0 +1,183 @@
+import { Schema } from 'effect'
+import { defineTaggedUnion } from 'foldkit/schema'
+
+// IDENTIFIERS
+
+export const SongId = Schema.String.pipe(Schema.brand('SongId'))
+export type SongId = typeof SongId.Type
+
+export const TakeId = Schema.String.pipe(Schema.brand('TakeId'))
+export type TakeId = typeof TakeId.Type
+
+export const AlbumId = Schema.String.pipe(Schema.brand('AlbumId'))
+export type AlbumId = typeof AlbumId.Type
+
+export const LyricVersionId = Schema.String.pipe(Schema.brand('LyricVersionId'))
+export type LyricVersionId = typeof LyricVersionId.Type
+
+export const FanId = Schema.String.pipe(Schema.brand('FanId'))
+export type FanId = typeof FanId.Type
+
+// RELEASE
+
+export const ReleaseStatus = Schema.Literals(['Private', 'Shadow', 'Released'])
+export type ReleaseStatus = typeof ReleaseStatus.Type
+
+export const releaseStatuses: ReadonlyArray<ReleaseStatus> = [
+  'Private',
+  'Shadow',
+  'Released',
+]
+
+// TAKE
+
+export const TakeSource = Schema.Literals(['Recording', 'Upload'])
+export type TakeSource = typeof TakeSource.Type
+
+export const Take = Schema.Struct({
+  id: TakeId,
+  songId: SongId,
+  number: Schema.Number,
+  maybeLabel: Schema.OptionFromNullOr(Schema.String),
+  source: TakeSource,
+  mimeType: Schema.String,
+  sizeBytes: Schema.Number,
+  maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
+  createdAt: Schema.Number,
+})
+export type Take = typeof Take.Type
+
+// ALBUM
+
+export const Album = Schema.Struct({
+  id: AlbumId,
+  title: Schema.String,
+  createdAt: Schema.Number,
+})
+export type Album = typeof Album.Type
+
+// SONG
+
+export const Song = Schema.Struct({
+  id: SongId,
+  title: Schema.String,
+  status: ReleaseStatus,
+  maybeAlbumId: Schema.OptionFromNullOr(AlbumId),
+  maybeTrackNumber: Schema.OptionFromNullOr(Schema.Number),
+  maybePrimaryTakeId: Schema.OptionFromNullOr(TakeId),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+})
+export type Song = typeof Song.Type
+
+export const SongWithTakes = Schema.Struct({
+  song: Song,
+  takes: Schema.Array(Take),
+})
+export type SongWithTakes = typeof SongWithTakes.Type
+
+// LYRICS
+
+export const LyricVersion = Schema.Struct({
+  id: LyricVersionId,
+  songId: SongId,
+  body: Schema.String,
+  createdAt: Schema.Number,
+})
+export type LyricVersion = typeof LyricVersion.Type
+
+export const SongDetail = Schema.Struct({
+  song: Song,
+  takes: Schema.Array(Take),
+  lyricVersions: Schema.Array(LyricVersion),
+  albums: Schema.Array(Album),
+})
+export type SongDetail = typeof SongDetail.Type
+
+// LIBRARY
+
+export const Library = Schema.Struct({
+  songs: Schema.Array(SongWithTakes),
+  albums: Schema.Array(Album),
+})
+export type Library = typeof Library.Type
+
+// PROFILE
+
+export const Profile = Schema.Struct({
+  name: Schema.String,
+  tagline: Schema.String,
+})
+export type Profile = typeof Profile.Type
+
+// PUBLIC CATALOG
+
+export const PublicTrack = defineTaggedUnion({
+  Playable: {
+    songId: SongId,
+    takeId: TakeId,
+    title: Schema.String,
+    maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
+  },
+  ComingSoon: { songId: SongId, title: Schema.String },
+})
+export type PublicTrack = typeof PublicTrack.Type
+
+export const PublicAlbum = Schema.Struct({
+  album: Album,
+  tracks: Schema.Array(PublicTrack),
+})
+export type PublicAlbum = typeof PublicAlbum.Type
+
+export const Catalog = Schema.Struct({
+  profile: Profile,
+  albums: Schema.Array(PublicAlbum),
+  singles: Schema.Array(PublicTrack),
+})
+export type Catalog = typeof Catalog.Type
+
+// VIEWER
+
+export const Viewer = defineTaggedUnion({
+  Artist: { username: Schema.String },
+  Fan: { id: FanId, username: Schema.String, fullName: Schema.String },
+  Visitor: {},
+})
+export type Viewer = typeof Viewer.Type
+
+// FAN
+
+export const MailingAddress = Schema.Struct({
+  line1: Schema.String,
+  line2: Schema.String,
+  city: Schema.String,
+  region: Schema.String,
+  postalCode: Schema.String,
+  country: Schema.String,
+})
+export type MailingAddress = typeof MailingAddress.Type
+
+export const Fan = Schema.Struct({
+  id: FanId,
+  username: Schema.String,
+  fullName: Schema.String,
+  email: Schema.String,
+  maybePhone: Schema.OptionFromNullOr(Schema.String),
+  maybeMailingAddress: Schema.OptionFromNullOr(MailingAddress),
+  createdAt: Schema.Number,
+})
+export type Fan = typeof Fan.Type
+
+// FORMATTING
+
+const pad2 = (value: number): string => String(value).padStart(2, '0')
+
+export const formatDuration = (milliseconds: number): string => {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${pad2(minutes)}:${pad2(seconds)}`
+}
+
+export const formatTakeNumber = (takeNumber: number): string =>
+  `TK ${pad2(takeNumber)}`

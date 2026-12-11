@@ -1,0 +1,223 @@
+import { Schema } from 'effect'
+import {
+  HttpApi,
+  HttpApiEndpoint,
+  HttpApiGroup,
+} from 'effect/http-api'
+
+import {
+  Album,
+  AlbumId,
+  Catalog,
+  Fan,
+  Library,
+  LyricVersion,
+  MailingAddress,
+  Profile,
+  ReleaseStatus,
+  Song,
+  SongDetail,
+  SongId,
+  Take,
+  TakeId,
+  Viewer,
+} from './domain'
+
+// ERRORS
+
+export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()(
+  'NotSignedIn',
+  {},
+  { httpApiStatus: 401 },
+) {}
+
+export class NotAllowed extends Schema.TaggedError<NotAllowed>()(
+  'NotAllowed',
+  {},
+  { httpApiStatus: 403 },
+) {}
+
+export class NotFound extends Schema.TaggedError<NotFound>()(
+  'NotFound',
+  { resource: Schema.String },
+  { httpApiStatus: 404 },
+) {}
+
+export class Invalid extends Schema.TaggedError<Invalid>()(
+  'Invalid',
+  { message: Schema.String },
+  { httpApiStatus: 422 },
+) {}
+
+export class Conflict extends Schema.TaggedError<Conflict>()(
+  'Conflict',
+  { message: Schema.String },
+  { httpApiStatus: 409 },
+) {}
+
+const ArtistOnly = [NotSignedIn, NotAllowed] as const
+
+// PAYLOADS
+
+export const Credentials = Schema.Struct({
+  username: Schema.String,
+  password: Schema.String,
+})
+export type Credentials = typeof Credentials.Type
+
+export const FanSignup = Schema.Struct({
+  username: Schema.String,
+  fullName: Schema.String,
+  email: Schema.String,
+  password: Schema.String,
+  maybePhone: Schema.OptionFromNullOr(Schema.String),
+  maybeMailingAddress: Schema.OptionFromNullOr(MailingAddress),
+})
+export type FanSignup = typeof FanSignup.Type
+
+export const SongChanges = Schema.Struct({
+  title: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(ReleaseStatus),
+  maybeAlbumId: Schema.optionalKey(Schema.OptionFromNullOr(AlbumId)),
+  primaryTakeId: Schema.optionalKey(TakeId),
+})
+export type SongChanges = typeof SongChanges.Type
+
+export const TakeChanges = Schema.Struct({
+  maybeLabel: Schema.OptionFromNullOr(Schema.String),
+})
+export type TakeChanges = typeof TakeChanges.Type
+
+export const AlbumChanges = Schema.Struct({ title: Schema.String })
+export type AlbumChanges = typeof AlbumChanges.Type
+
+export const LyricsDraft = Schema.Struct({ body: Schema.String })
+export type LyricsDraft = typeof LyricsDraft.Type
+
+// GROUPS
+
+export class SessionGroup extends HttpApiGroup.make('session')
+  .add(HttpApiEndpoint.get('current', '/session', { success: Viewer }))
+  .add(
+    HttpApiEndpoint.post('signIn', '/session', {
+      payload: Credentials,
+      success: Viewer,
+      error: [NotSignedIn],
+    }),
+  )
+  .add(HttpApiEndpoint.delete('signOut', '/session'))
+  .add(
+    HttpApiEndpoint.post('joinAsFan', '/fans', {
+      payload: FanSignup,
+      success: Viewer,
+      error: [Invalid, Conflict],
+    }),
+  ) {}
+
+export class PublicGroup extends HttpApiGroup.make('public').add(
+  HttpApiEndpoint.get('catalog', '/catalog', { success: Catalog }),
+) {}
+
+export class StudioGroup extends HttpApiGroup.make('studio')
+  .add(
+    HttpApiEndpoint.get('library', '/library', {
+      success: Library,
+      error: ArtistOnly,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post('createSong', '/songs', {
+      payload: Schema.Struct({ title: Schema.String }),
+      success: Song,
+      error: [...ArtistOnly, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get('song', '/songs/:songId', {
+      params: { songId: SongId },
+      success: SongDetail,
+      error: [...ArtistOnly, NotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch('updateSong', '/songs/:songId', {
+      params: { songId: SongId },
+      payload: SongChanges,
+      success: Song,
+      error: [...ArtistOnly, NotFound, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete('deleteSong', '/songs/:songId', {
+      params: { songId: SongId },
+      error: [...ArtistOnly, NotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post('saveLyrics', '/songs/:songId/lyrics', {
+      params: { songId: SongId },
+      payload: LyricsDraft,
+      success: LyricVersion,
+      error: [...ArtistOnly, NotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch('updateTake', '/takes/:takeId', {
+      params: { takeId: TakeId },
+      payload: TakeChanges,
+      success: Take,
+      error: [...ArtistOnly, NotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete('deleteTake', '/takes/:takeId', {
+      params: { takeId: TakeId },
+      error: [...ArtistOnly, NotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post('createAlbum', '/albums', {
+      payload: AlbumChanges,
+      success: Album,
+      error: [...ArtistOnly, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch('renameAlbum', '/albums/:albumId', {
+      params: { albumId: AlbumId },
+      payload: AlbumChanges,
+      success: Album,
+      error: [...ArtistOnly, NotFound, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put('updateProfile', '/profile', {
+      payload: Profile,
+      success: Profile,
+      error: [...ArtistOnly, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get('fans', '/fans', {
+      success: Schema.Array(Fan),
+      error: ArtistOnly,
+    }),
+  ) {}
+
+export class AudeticApi extends HttpApi.make('AudeticTakes')
+  .add(SessionGroup)
+  .add(PublicGroup)
+  .add(StudioGroup)
+  .prefix('/api') {}
+
+// AUDIO ROUTES
+// NOTE: Audio bytes bypass the JSON API: uploads stream straight into R2 and
+// playback supports HTTP range requests, which the typed API does not model.
+
+export const UploadedTake = Schema.Struct({ song: Song, take: Take })
+export type UploadedTake = typeof UploadedTake.Type
+
+export const takeUploadPath = '/api/takes'
+export const takeAudioPath = (takeId: TakeId): string =>
+  `/api/takes/${encodeURIComponent(takeId)}/audio`
+
