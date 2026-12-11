@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The app version is shown at the bottom of Setup, with a link to this changelog.
 - Automatic deploys, and a weekly pull request that brings Audetic updates into your copy.
 - A check that database migrations are only ever added, never edited, so updates can't break your data.
+- Before deploying, a Cloudflare check lists in plain words anything your account or token is missing.
 
 ### Changed
 

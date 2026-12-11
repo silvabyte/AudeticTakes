@@ -44,6 +44,16 @@ jobs:
       - if: steps.config.outputs.configured == 'true'
         uses: actions/checkout@v4
 
+      # Fail fast, with plain-language fixes, when the token or account isn't
+      # ready (missing permissions, no workers.dev subdomain, R2 not enabled).
+      # Alchemy's own errors at this stage hide the cause.
+      - if: steps.config.outputs.configured == 'true'
+        name: Check Cloudflare
+        run: bash scripts/cloudflare-preflight.sh
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - if: steps.config.outputs.configured == 'true'
         uses: oven-sh/setup-bun@v2
 

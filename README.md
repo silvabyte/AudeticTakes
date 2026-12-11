@@ -19,7 +19,11 @@ Each deployment belongs to one artist. There are no shared tenants: you deploy y
 You need a GitHub account and a Cloudflare account. Cloudflare's free plan covers small catalogs. There is nothing to install.
 
 1. **Fork** this repository on GitHub, then open the **Actions** tab of your fork and enable workflows.
-2. **Create a Cloudflare API token.** In the Cloudflare dashboard, open _My Profile → API Tokens_, create a token from the **Edit Cloudflare Workers** template, and add **D1: Edit** to it. Copy your **Account ID** from the dashboard's home page.
+2. **Get Cloudflare ready.** In the Cloudflare dashboard:
+   - Open **Workers & Pages** once. A new account is asked to pick a `workers.dev` subdomain, which is where your app will live.
+   - Open **R2** and enable it. The free tier is enough, though Cloudflare may ask for a payment method.
+   - Under _My Profile → API Tokens_, create a token from the **Edit Cloudflare Workers** template. Add **Account → D1 → Edit** and **Account → Secrets Store → Edit**, and under _Account Resources_ select your account.
+   - Copy your **Account ID** from the account home page (the ⋯ menu next to the account name).
 3. **Add your settings** in your fork under _Settings → Secrets and variables → Actions_:
 
    | Kind     | Name                    | Value                               |
@@ -31,7 +35,7 @@ You need a GitHub account and a Cloudflare account. Cloudflare's free plan cover
    | Variable | `ARTIST_NAME`           | your artist or band name (optional) |
 
 4. Under _Settings → Actions → General_, turn on **Allow GitHub Actions to create and approve pull requests**. This lets updates arrive as pull requests.
-5. **Deploy:** on the Actions tab, open **Deploy** and click **Run workflow**. When it finishes, the log shows your app's URL.
+5. **Deploy:** on the Actions tab, open **Deploy** and click **Run workflow**. When it finishes, the log shows your app's URL. If Cloudflare isn't ready, the **Check Cloudflare** step fails first and lists exactly what to fix.
 
 Open the URL, go to `/signin`, and sign in. Change your name and tagline under **Setup**. On your phone, add the app to the home screen: it opens straight to the recorder.
 
