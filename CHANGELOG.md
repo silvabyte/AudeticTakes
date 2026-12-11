@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Automatic deploys, and a weekly pull request that brings Audetic updates into your copy.
 - A check that database migrations are only ever added, never edited, so updates can't break your data.
 - Before deploying, a Cloudflare check lists in plain words anything your account or token is missing, and gives a new account its `workers.dev` address.
+- Simpler setup: one link creates a Cloudflare token with every permission filled in, and a finished deploy shows your app's address in the run summary.
 
 ### Changed
 

@@ -15,6 +15,13 @@ token="${CLOUDFLARE_API_TOKEN:-}"
 account="$(printf '%s' "${CLOUDFLARE_ACCOUNT_ID:-}" | tr -d '[:space:]')"
 problems=()
 
+# A pre-filled account API token with exactly the permissions a deploy needs
+# (permission group IDs: Workers Scripts, Workers R2 Storage, D1 and Secrets
+# Store edit; Account Settings and Workers Tail read). Keep in step with README.
+TOKEN_URL="https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22e086da7e2179491d91ee5f35b3ca210a%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22bf7481a1826f439697cb59a20b22293e%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%2209b2857d1c31407795e75e3fed8617a1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22adc8fa2bc6124928a8b3314dc63a1235%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22c1fde68c7bcc44588cbb6ddbc16d6480%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%2205880cd1bdc24d8bae0be2136972816b%22%2C%22type%22%3A%22edit%22%7D%5D&name=Audetic%20Takes%20deploy"
+R2_URL="https://dash.cloudflare.com/?to=/:account/r2/overview"
+ACCOUNT_ID_HINT="In the Cloudflare dashboard, press Ctrl K (⌘ K on a Mac), type \"copy account id\" and press Enter, then paste it into the CLOUDFLARE_ACCOUNT_ID secret."
+
 say() { printf '%s\n' "$*"; }
 problem() {
   problems+=("$1")
@@ -36,11 +43,12 @@ if [ -z "$token" ]; then
 fi
 if [ -z "$account" ]; then
   say "✗ The CLOUDFLARE_ACCOUNT_ID secret is empty."
+  say "  $ACCOUNT_ID_HINT"
   exit 1
 fi
 if ! [[ "$account" =~ ^[0-9a-f]{32}$ ]]; then
   say "✗ CLOUDFLARE_ACCOUNT_ID doesn't look like an account ID (32 characters, 0-9 and a-f)."
-  say "  Copy it from the Cloudflare dashboard: Account home → the ⋯ menu next to your account → Copy account ID."
+  say "  $ACCOUNT_ID_HINT"
   exit 1
 fi
 
@@ -54,7 +62,7 @@ fi
 if [ "$status" = 200 ] && [ "$(jq -r '.result.status' <<<"$body")" = active ]; then
   say "  ✓ Token is valid and active"
 else
-  problem "The API token is invalid, expired or disabled ($(errors)). Create a new one and update the CLOUDFLARE_API_TOKEN secret."
+  problem "The API token is invalid, expired or disabled ($(errors)). Create a new one with this link, which fills in every permission: $TOKEN_URL — then paste it into the CLOUDFLARE_API_TOKEN secret."
   # Nothing else can be checked without a working token.
   say ""
   say "Deploy can't continue."
@@ -67,7 +75,7 @@ get "/accounts/$account/workers/scripts"
 case "$status" in
   200) say "  ✓ Token can manage Workers in this account" ;;
   403 | 404)
-    problem "The token can't manage Workers in account $account ($(errors)). Check that CLOUDFLARE_ACCOUNT_ID is the right account, and that the token has Account → Workers Scripts → Edit with this account selected under Account Resources."
+    problem "The token can't manage Workers in account $account ($(errors)). Either CLOUDFLARE_ACCOUNT_ID is another account ($ACCOUNT_ID_HINT) or the token is missing permissions: create a new one with this link, which fills them all in: $TOKEN_URL"
     ;;
   *) problem "Unexpected response listing Workers (HTTP $status: $(errors))." ;;
 esac
@@ -98,21 +106,21 @@ elif [ "$status" = 404 ] || [ "$status" = 200 ]; then
     fi
   fi
 else
-  problem "The token can't read the account's workers.dev subdomain ($(errors)). Give it Account → Workers Scripts → Edit."
+  problem "The token can't read the account's workers.dev subdomain ($(errors)). Create a new token with this link, which fills in every permission: $TOKEN_URL"
 fi
 
 # 4. Secrets Store: Alchemy keeps its deploy state behind a secret there.
 get "/accounts/$account/secrets_store/stores"
 case "$status" in
   200) say "  ✓ Token can use the Secrets Store" ;;
-  *) problem "The token can't use the Secrets Store ($(errors)). Edit the token and add Account → Secrets Store → Edit." ;;
+  *) problem "The token can't use the Secrets Store ($(errors)). Create a new token with this link, which fills in every permission: $TOKEN_URL (or edit your token and add Account → Secrets Store → Edit)." ;;
 esac
 
 # 5. D1 holds the songs, takes, lyrics and fans.
 get "/accounts/$account/d1/database"
 case "$status" in
   200) say "  ✓ Token can use D1" ;;
-  *) problem "The token can't use D1 databases ($(errors)). Edit the token and add Account → D1 → Edit." ;;
+  *) problem "The token can't use D1 databases ($(errors)). Create a new token with this link, which fills in every permission: $TOKEN_URL (or edit your token and add Account → D1 → Edit)." ;;
 esac
 
 # 6. R2 holds the audio. It must be turned on in the dashboard once.
@@ -120,9 +128,9 @@ get "/accounts/$account/r2/buckets"
 if [ "$status" = 200 ]; then
   say "  ✓ Token can use R2"
 elif grep -q '10042' <<<"$body"; then
-  problem "R2 isn't turned on for this account. In the Cloudflare dashboard, open R2 Object Storage (Ctrl K finds it) and enable it (the free tier needs no charges, but Cloudflare may ask for a payment method). Then run Deploy again."
+  problem "R2 (where your audio is stored) isn't turned on for this account. Open $R2_URL and enable it. The free tier is enough, though Cloudflare may ask for a payment method."
 else
-  problem "The token can't use R2 ($(errors)). Edit the token and add Account → Workers R2 Storage → Edit."
+  problem "The token can't use R2 ($(errors)). Create a new token with this link, which fills in every permission: $TOKEN_URL (or edit your token and add Account → Workers R2 Storage → Edit)."
 fi
 
 say ""
