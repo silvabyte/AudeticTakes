@@ -1,7 +1,8 @@
-import * as Cloudflare from '@alchemy.run/cloudflare'
 import * as Alchemy from 'alchemy'
 import { Config } from 'effect'
 import * as Effect from 'effect/Effect'
+
+import * as Cloudflare from '@alchemy.run/cloudflare'
 
 // One self-contained deployment per artist or band: a D1 database for the
 // catalog, an R2 bucket for audio, and one Worker that serves the PWA and the

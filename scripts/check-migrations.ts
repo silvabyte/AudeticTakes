@@ -29,7 +29,7 @@ const prefixOf = (file: string) => {
 
 const current = existsSync(DIR)
   ? readdirSync(DIR)
-      .filter((file) => file.endsWith('.sql'))
+      .filter(file => file.endsWith('.sql'))
       .sort()
   : []
 
@@ -38,21 +38,30 @@ for (const file of current) {
     errors.push(`${DIR}/${file}: name must look like 0001_description.sql`)
   }
 }
-const prefixes = current.map(prefixOf).filter((n) => n !== undefined)
+const prefixes = current.map(prefixOf).filter(n => n !== undefined)
 const duplicates = prefixes.filter((n, i) => prefixes.indexOf(n) !== i)
 for (const n of new Set(duplicates)) {
   errors.push(`more than one migration uses the number ${n}`)
 }
 
 // 1. Append-only against the last release.
-const tag = git('describe', '--tags', '--abbrev=0', '--match', 'v*', 'HEAD')?.trim()
+const tag = git(
+  'describe',
+  '--tags',
+  '--abbrev=0',
+  '--match',
+  'v*',
+  'HEAD',
+)?.trim()
 if (!tag) {
-  console.log('notice: no v* tag reachable from HEAD; skipping the append-only check.')
+  console.log(
+    'notice: no v* tag reachable from HEAD; skipping the append-only check.',
+  )
 } else {
   const released = (git('ls-tree', '--name-only', tag, `${DIR}/`) ?? '')
     .split('\n')
-    .map((path) => path.replace(`${DIR}/`, ''))
-    .filter((file) => file.endsWith('.sql'))
+    .map(path => path.replace(`${DIR}/`, ''))
+    .filter(file => file.endsWith('.sql'))
 
   for (const file of released) {
     const path = join(DIR, file)
@@ -62,12 +71,17 @@ if (!tag) {
     }
     const before = git('show', `${tag}:${DIR}/${file}`)
     if (before !== readFileSync(path, 'utf8')) {
-      errors.push(`${path} shipped in ${tag} but was modified; add a new migration instead`)
+      errors.push(
+        `${path} shipped in ${tag} but was modified; add a new migration instead`,
+      )
     }
   }
 
-  const releasedMax = Math.max(0, ...released.map(prefixOf).filter((n) => n !== undefined))
-  for (const file of current.filter((f) => !released.includes(f))) {
+  const releasedMax = Math.max(
+    0,
+    ...released.map(prefixOf).filter(n => n !== undefined),
+  )
+  for (const file of current.filter(f => !released.includes(f))) {
     const n = prefixOf(file)
     if (n !== undefined && n <= releasedMax) {
       errors.push(
@@ -75,18 +89,24 @@ if (!tag) {
       )
     }
   }
-  console.log(`Compared ${DIR}/ against ${tag} (${released.length} released migration(s)).`)
+  console.log(
+    `Compared ${DIR}/ against ${tag} (${released.length} released migration(s)).`,
+  )
 }
 
 // 2. Every migration applies cleanly, in order, to an empty database.
-const ordered = [...current].sort((a, b) => (prefixOf(a) ?? 0) - (prefixOf(b) ?? 0))
+const ordered = [...current].sort(
+  (a, b) => (prefixOf(a) ?? 0) - (prefixOf(b) ?? 0),
+)
 const db = new Database(':memory:')
 db.exec('PRAGMA foreign_keys = ON;')
 for (const file of ordered) {
   try {
     db.exec(readFileSync(join(DIR, file), 'utf8'))
   } catch (error) {
-    errors.push(`${DIR}/${file} failed to apply: ${error instanceof Error ? error.message : error}`)
+    errors.push(
+      `${DIR}/${file} failed to apply: ${error instanceof Error ? error.message : error}`,
+    )
     break
   }
 }
@@ -97,4 +117,6 @@ if (errors.length > 0) {
   for (const error of errors) console.error(`  - ${error}`)
   process.exit(1)
 }
-console.log(`Migrations OK: ${ordered.length} file(s) applied to an in-memory SQLite database.`)
+console.log(
+  `Migrations OK: ${ordered.length} file(s) applied to an in-memory SQLite database.`,
+)

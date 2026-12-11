@@ -49,9 +49,9 @@ describe('deck', () => {
     expect(armed.commands ?? []).toHaveLength(0)
 
     const started = informMicrophoneAcquired(armed.model)
-    expect(Array.from(started.commands ?? [], command => command.name)).toEqual([
-      'StartRecording',
-    ])
+    expect(Array.from(started.commands ?? [], command => command.name)).toEqual(
+      ['StartRecording'],
+    )
   })
 
   test('pausing holds the clock and resuming continues from it', () => {

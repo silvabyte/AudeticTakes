@@ -17,9 +17,8 @@ export const Track = Schema.Struct({
 })
 export type Track = typeof Track.Type
 
-export const AudioElement = ManagedResource.tag<HTMLAudioElement>()(
-  'AudioElement',
-)
+export const AudioElement =
+  ManagedResource.tag<HTMLAudioElement>()('AudioElement')
 export type AudioElementService = ManagedResource.ServiceOf<typeof AudioElement>
 
 // MODEL
@@ -113,7 +112,9 @@ export const LoadTrack = Command.define('LoadTrack', {
       ),
       Effect.as(Message.CompletedLoadTrack()),
       Effect.catchTag('ResourceNotAvailable', () =>
-        Effect.succeed(Message.FailedPlay({ reason: 'Audio is still starting.' })),
+        Effect.succeed(
+          Message.FailedPlay({ reason: 'Audio is still starting.' }),
+        ),
       ),
       Effect.catch(reason => Effect.succeed(Message.FailedPlay({ reason }))),
     ),
@@ -127,7 +128,9 @@ const Resume = Command.define('Resume', {
     ),
     Effect.as(Message.CompletedResume()),
     Effect.catchTag('ResourceNotAvailable', () =>
-      Effect.succeed(Message.FailedPlay({ reason: 'Audio is still starting.' })),
+      Effect.succeed(
+        Message.FailedPlay({ reason: 'Audio is still starting.' }),
+      ),
     ),
     Effect.catch(reason => Effect.succeed(Message.FailedPlay({ reason }))),
   ),
@@ -217,7 +220,10 @@ export const informAudioReleased = (model: Model): UpdateReturn => ({
   model: modifyFields(model, { audio: () => AudioState.Starting() }),
 })
 
-export const informAudioFailed = (model: Model, reason: string): UpdateReturn => ({
+export const informAudioFailed = (
+  model: Model,
+  reason: string,
+): UpdateReturn => ({
   model: modifyFields(model, {
     audio: () => AudioState.Unavailable({ reason }),
   }),
@@ -317,7 +323,9 @@ export const update = (model: Model, message: Message) =>
       model.index === 0 ? { model } : startTrackAt(model, model.index - 1),
 
     FailedPlay: ({ reason }) => ({
-      model: modifyFields(model, { playback: () => Playback.Failed({ reason }) }),
+      model: modifyFields(model, {
+        playback: () => Playback.Failed({ reason }),
+      }),
     }),
 
     CompletedLoadTrack: () => ({ model }),
@@ -444,8 +452,7 @@ const statusLine = (model: Model, track: Track): string =>
     Paused: () => track.detail,
   })
 
-export const view = Submodel.defineView<Model, Message>(
-  (model, h): Html =>
+export const view = Submodel.defineView<Model, Message>((model, h): Html =>
   Option.match(currentTrack(model), {
     onNone: () => h.empty,
     onSome: track => {
@@ -525,7 +532,11 @@ export const view = Submodel.defineView<Model, Message>(
                 [h.Class('flex items-center gap-3 px-1')],
                 [
                   h.span(
-                    [h.Class('w-10 shrink-0 font-mono text-[11px] text-ink-soft')],
+                    [
+                      h.Class(
+                        'w-10 shrink-0 font-mono text-[11px] text-ink-soft',
+                      ),
+                    ],
                     [formatDuration(model.positionMs)],
                   ),
                   h.input([
@@ -557,5 +568,5 @@ export const view = Submodel.defineView<Model, Message>(
         ],
       )
     },
-  })
+  }),
 )

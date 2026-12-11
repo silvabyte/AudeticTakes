@@ -121,7 +121,8 @@ const SignOut = Command.define('SignOut', {
 const NavigateInternal = Command.define('NavigateInternal', {
   args: { url: Schema.String },
   messages: [Message.CompletedNavigate],
-  execute: ({ url }) => pushUrl(url).pipe(Effect.as(Message.CompletedNavigate())),
+  execute: ({ url }) =>
+    pushUrl(url).pipe(Effect.as(Message.CompletedNavigate())),
 })
 
 const Redirect = Command.define('Redirect', {
@@ -134,7 +135,8 @@ const Redirect = Command.define('Redirect', {
 const LoadExternal = Command.define('LoadExternal', {
   args: { href: Schema.String },
   messages: [Message.CompletedNavigate],
-  execute: ({ href }) => load(href).pipe(Effect.as(Message.CompletedNavigate())),
+  execute: ({ href }) =>
+    load(href).pipe(Effect.as(Message.CompletedNavigate())),
 })
 
 // PAGES
@@ -164,7 +166,11 @@ const enterPage = <ChildModel, ChildMessage>(
 
 const enterDeck = (
   model: Model,
-  maybeSongId: Option.Option<typeof AppRoute.Capture.Type['maybeSongId'] extends Option.Option<infer A> ? A : never>,
+  maybeSongId: Option.Option<
+    (typeof AppRoute.Capture.Type)['maybeSongId'] extends Option.Option<infer A>
+      ? A
+      : never
+  >,
 ): UpdateReturn => {
   const deckEntry = Deck.informRouteEntered(model.deck, maybeSongId)
   return {
@@ -222,7 +228,9 @@ const enterRoute = (model: Model, route: AppRoute): UpdateReturn => {
     SignIn: () =>
       isArtist(routed) || isFan
         ? redirectTo(routed, homeRouter())
-        : { model: withPage(routed, Page.SignIn({ page: SignIn.initModel() })) },
+        : {
+            model: withPage(routed, Page.SignIn({ page: SignIn.initModel() })),
+          },
     Join: () =>
       isArtist(routed) || isFan
         ? redirectTo(routed, homeRouter())
@@ -279,14 +287,19 @@ const foldPlayer = Update.foldChild({ update: Player.update, ...playerFold })
 const playQueue = Update.foldChild({
   update: (
     player: Player.Model,
-    { queue, startIndex }: { queue: ReadonlyArray<Player.Track>; startIndex: number },
+    {
+      queue,
+      startIndex,
+    }: { queue: ReadonlyArray<Player.Track>; startIndex: number },
   ) => Player.playQueue(player, queue, startIndex),
   ...playerFold,
 })
 
 const informPlayer = Update.foldChild({
-  update: (player: Player.Model, inform: (player: Player.Model) => Player.UpdateReturn) =>
-    inform(player),
+  update: (
+    player: Player.Model,
+    inform: (player: Player.Model) => Player.UpdateReturn,
+  ) => inform(player),
   ...playerFold,
 })
 
@@ -294,7 +307,8 @@ const deckFold = {
   read: (model: Model) => Option.some(model.deck),
   write: (model: Model, nextDeck: Deck.Model) =>
     modifyFields(model, { deck: () => nextDeck }),
-  toParentMessage: (message: Deck.Message) => Message.GotDeckMessage({ message }),
+  toParentMessage: (message: Deck.Message) =>
+    Message.GotDeckMessage({ message }),
   foldOutMessage: Deck.OutMessage.match<Step>({
     SavedTake:
       ({ songId }) =>
@@ -316,12 +330,16 @@ const informDeck = Update.foldChild({
 const foldLibrary = Update.foldChild({
   update: Library.update,
   read: (model: Model) =>
-    model.page._tag === 'Library' ? Option.some(model.page.page) : Option.none(),
+    model.page._tag === 'Library'
+      ? Option.some(model.page.page)
+      : Option.none(),
   write: (model, nextPage) => withPage(model, Page.Library({ page: nextPage })),
   toParentMessage: message => Message.GotLibraryMessage({ message }),
   foldOutMessage: Library.OutMessage.match<Step>({
-    RequestedPlayback: ({ queue, startIndex }) => model =>
-      playQueue(model, { queue, startIndex }),
+    RequestedPlayback:
+      ({ queue, startIndex }) =>
+      model =>
+        playQueue(model, { queue, startIndex }),
   }),
 })
 
@@ -332,8 +350,10 @@ const foldSong = Update.foldChild({
   write: (model, nextPage) => withPage(model, Page.Song({ page: nextPage })),
   toParentMessage: message => Message.GotSongMessage({ message }),
   foldOutMessage: Song.OutMessage.match<Step>({
-    RequestedPlayback: ({ queue, startIndex }) => model =>
-      playQueue(model, { queue, startIndex }),
+    RequestedPlayback:
+      ({ queue, startIndex }) =>
+      model =>
+        playQueue(model, { queue, startIndex }),
   }),
 })
 
@@ -344,8 +364,10 @@ const foldStream = Update.foldChild({
   write: (model, nextPage) => withPage(model, Page.Stream({ page: nextPage })),
   toParentMessage: message => Message.GotStreamMessage({ message }),
   foldOutMessage: Stream_.OutMessage.match<Step>({
-    RequestedPlayback: ({ queue, startIndex }) => model =>
-      playQueue(model, { queue, startIndex }),
+    RequestedPlayback:
+      ({ queue, startIndex }) =>
+      model =>
+        playQueue(model, { queue, startIndex }),
   }),
 })
 
@@ -380,8 +402,11 @@ const foldJoin = Update.foldChild({
 const foldSettings = Update.foldChild({
   update: Settings.update,
   read: (model: Model) =>
-    model.page._tag === 'Settings' ? Option.some(model.page.page) : Option.none(),
-  write: (model, nextPage) => withPage(model, Page.Settings({ page: nextPage })),
+    model.page._tag === 'Settings'
+      ? Option.some(model.page.page)
+      : Option.none(),
+  write: (model, nextPage) =>
+    withPage(model, Page.Settings({ page: nextPage })),
   toParentMessage: message => Message.GotSettingsMessage({ message }),
 })
 
@@ -422,7 +447,10 @@ export const update = (model: Model, message: Message) =>
       const entered = enterRoute(signedOut, AppRoute.Home())
       return {
         model: entered.model,
-        commands: [...(entered.commands ?? []), Redirect({ url: homeRouter() })],
+        commands: [
+          ...(entered.commands ?? []),
+          Redirect({ url: homeRouter() }),
+        ],
       }
     },
 
@@ -549,7 +577,9 @@ const recordingBadge = (model: Model, h: HtmlBuilder<Message>): Html => {
       h.Href(captureRouter({ maybeSongId: model.deck.maybePresetSongId })),
       h.Class('chip border-signal bg-signal text-white'),
     ],
-    [`● ${model.deck.deck._tag === 'Paused' ? 'Paused' : 'Rec'} ${formatDuration(elapsed)}`],
+    [
+      `● ${model.deck.deck._tag === 'Paused' ? 'Paused' : 'Rec'} ${formatDuration(elapsed)}`,
+    ],
   )
 }
 
@@ -591,12 +621,18 @@ const navView = (model: Model, h: HtmlBuilder<Message>): Html => {
   )
 
   return h.header(
-    [h.Class('sticky top-0 z-20 border-b border-alu-dark/70 bg-alu/85 backdrop-blur')],
+    [
+      h.Class(
+        'sticky top-0 z-20 border-b border-alu-dark/70 bg-alu/85 backdrop-blur',
+      ),
+    ],
     [
       h.nav(
         [
           h.AriaLabel('Main'),
-          h.Class('mx-auto flex max-w-5xl items-center gap-1 overflow-x-auto px-3 py-2.5 sm:gap-2 sm:px-4'),
+          h.Class(
+            'mx-auto flex max-w-5xl items-center gap-1 overflow-x-auto px-3 py-2.5 sm:gap-2 sm:px-4',
+          ),
         ],
         [
           h.a(
@@ -619,23 +655,26 @@ const navView = (model: Model, h: HtmlBuilder<Message>): Html => {
             ],
           ),
           recordingBadge(model, h),
-          h.div([h.Class('ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1')], [
-            ...links,
-            isSignedIn
-              ? h.button(
-                  [
-                    h.Type('button'),
-                    h.Class('label shrink-0 px-2 py-1.5 hover:text-signal'),
-                    h.AriaLabel('Sign out'),
-                    h.OnClick(Message.ClickedSignOut()),
-                  ],
-                  [
-                    h.span([h.Class('sm:hidden'), h.AriaHidden(true)], ['⏻']),
-                    h.span([h.Class('hidden sm:inline')], ['Sign out']),
-                  ],
-                )
-              : h.empty,
-          ]),
+          h.div(
+            [h.Class('ml-auto flex shrink-0 items-center gap-0.5 sm:gap-1')],
+            [
+              ...links,
+              isSignedIn
+                ? h.button(
+                    [
+                      h.Type('button'),
+                      h.Class('label shrink-0 px-2 py-1.5 hover:text-signal'),
+                      h.AriaLabel('Sign out'),
+                      h.OnClick(Message.ClickedSignOut()),
+                    ],
+                    [
+                      h.span([h.Class('sm:hidden'), h.AriaHidden(true)], ['⏻']),
+                      h.span([h.Class('hidden sm:inline')], ['Sign out']),
+                    ],
+                  )
+                : h.empty,
+            ],
+          ),
         ],
       ),
     ],

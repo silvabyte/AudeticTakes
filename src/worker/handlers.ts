@@ -65,9 +65,8 @@ const toPublicTrack = (
   )
 }
 
-const byTrackNumber = Order.mapInput(
-  Order.Number,
-  (song: Song) => Option.getOrElse(song.maybeTrackNumber, () => 0),
+const byTrackNumber = Order.mapInput(Order.Number, (song: Song) =>
+  Option.getOrElse(song.maybeTrackNumber, () => 0),
 )
 
 const byCreatedAt = Order.mapInput(Order.Number, (song: Song) => song.createdAt)
@@ -89,17 +88,21 @@ const buildCatalog = Effect.gen(function* () {
       ),
     )
 
-  const publicAlbums = Array.getSomes(Array.map(albums, album => {
-    const tracks = publicTracks(
-      Array.sort(
-        Array.filter(songs, song => Option.contains(song.maybeAlbumId, album.id)),
-        byTrackNumber,
-      ),
-    )
-    return Array.isReadonlyArrayNonEmpty(tracks)
-      ? Option.some({ album, tracks })
-      : Option.none()
-  }))
+  const publicAlbums = Array.getSomes(
+    Array.map(albums, album => {
+      const tracks = publicTracks(
+        Array.sort(
+          Array.filter(songs, song =>
+            Option.contains(song.maybeAlbumId, album.id),
+          ),
+          byTrackNumber,
+        ),
+      )
+      return Array.isReadonlyArrayNonEmpty(tracks)
+        ? Option.some({ album, tracks })
+        : Option.none()
+    }),
+  )
 
   const singles = publicTracks(
     Array.sort(
@@ -222,7 +225,9 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
           Option.map(payload.maybeLabel, String.trim),
           String.isNonEmpty,
         )
-        return yield* orNotFound('take')(store.labelTake(params.takeId, maybeLabel))
+        return yield* orNotFound('take')(
+          store.labelTake(params.takeId, maybeLabel),
+        )
       }),
     )
     .handle('deleteTake', ({ params }) =>
@@ -248,7 +253,9 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
         yield* requireArtist
         const store = yield* Store
         const title = yield* requireTitle(payload.title, 'An album')
-        return yield* orNotFound('album')(store.renameAlbum(params.albumId, title))
+        return yield* orNotFound('album')(
+          store.renameAlbum(params.albumId, title),
+        )
       }),
     )
     .handle('updateProfile', ({ payload }) =>
@@ -257,7 +264,9 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
         const store = yield* Store
         const name = String.trim(payload.name)
         if (String.isEmpty(name)) {
-          return yield* new Invalid({ message: 'Your artist name cannot be empty.' })
+          return yield* new Invalid({
+            message: 'Your artist name cannot be empty.',
+          })
         }
         return yield* store.saveProfile({
           name,

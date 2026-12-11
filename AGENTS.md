@@ -14,7 +14,7 @@ Audetic Takes is one product in the Audetic suite. One deployment serves one art
 
 ### Vocabulary
 
-- **Take**: one recording of a song (the spec calls it an *iteration*). Numbered per song: TK 01, TK 02, and so on.
+- **Take**: one recording of a song (the spec calls it an _iteration_). Numbered per song: TK 01, TK 02, and so on.
 - **Primary take**: the take that represents a song in playlists and on the public page.
 - **Release status**: `Private`, `Shadow` or `Released`. The UI calls `Shadow` a **Teaser**: it is listed publicly but greyed out and unplayable.
 - **Lyric version**: an immutable snapshot. Saving lyrics always adds a version and never edits one.
@@ -45,4 +45,3 @@ Artists run forks. Every change merged here reaches them through the weekly **Up
 - **Changing `.github/workflows/`** sends artists without `AUDETIC_SYNC_TOKEN` down the manual Sync fork path. Batch workflow changes rather than drip them.
 - **Every release gets a CHANGELOG entry written for musicians.** The update pull request shows it to them.
 - Deploys use the fixed Alchemy stage `production`, so a local `bun run deploy` and the fork's Deploy workflow update the same app.
-

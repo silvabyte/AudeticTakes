@@ -46,7 +46,9 @@ const LoadCatalog = Command.define('LoadCatalog', {
   execute: withApi(client => client.public.catalog()).pipe(
     Effect.map(catalog => Message.SucceededLoadCatalog({ catalog })),
     Effect.catch(error =>
-      Effect.succeed(Message.FailedLoadCatalog({ reason: describeFailure(error) })),
+      Effect.succeed(
+        Message.FailedLoadCatalog({ reason: describeFailure(error) }),
+      ),
     ),
   ),
 })
@@ -60,7 +62,11 @@ export const init = (): Update.Return<Model, Message> => ({
 
 // UPDATE
 
-export type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+export type UpdateReturn = Update.ReturnWithOutMessage<
+  Model,
+  Message,
+  OutMessage
+>
 
 const playableQueue = (catalog: Catalog): ReadonlyArray<Track> => {
   const toTracks = (detail: string, tracks: ReadonlyArray<PublicTrackType>) =>
@@ -110,7 +116,10 @@ export const update = (model: Model, message: Message) =>
             ? { model }
             : {
                 model,
-                outMessage: OutMessage.RequestedPlayback({ queue, startIndex: 0 }),
+                outMessage: OutMessage.RequestedPlayback({
+                  queue,
+                  startIndex: 0,
+                }),
               }
         },
       }),
@@ -137,34 +146,56 @@ const trackView = (
 ): Html =>
   PublicTrack.match(track, {
     Playable: ({ songId, takeId, title, maybeDurationMs }) =>
-      h.keyed('li')(songId, [], [
-        h.button(
-          [
-            h.Type('button'),
-            h.Class('group flex w-full items-center gap-4 py-3 text-left'),
-            h.OnClick(Message.ClickedPlay({ takeId })),
-          ],
-          [
-            h.span(
-              [h.Class('w-6 font-mono text-xs text-ink-faint group-hover:hidden')],
-              [indexLabel(index)],
-            ),
-            h.span(
-              [h.Class('hidden w-6 text-signal group-hover:inline'), h.AriaHidden(true)],
-              ['▶'],
-            ),
-            h.span([h.Class('flex-1 truncate text-lg group-hover:text-signal')], [title]),
-            h.span(
-              [h.Class('font-mono text-xs text-ink-faint')],
-              [Option.match(maybeDurationMs, { onNone: () => '', onSome: formatDuration })],
-            ),
-          ],
-        ),
-      ]),
+      h.keyed('li')(
+        songId,
+        [],
+        [
+          h.button(
+            [
+              h.Type('button'),
+              h.Class('group flex w-full items-center gap-4 py-3 text-left'),
+              h.OnClick(Message.ClickedPlay({ takeId })),
+            ],
+            [
+              h.span(
+                [
+                  h.Class(
+                    'w-6 font-mono text-xs text-ink-faint group-hover:hidden',
+                  ),
+                ],
+                [indexLabel(index)],
+              ),
+              h.span(
+                [
+                  h.Class('hidden w-6 text-signal group-hover:inline'),
+                  h.AriaHidden(true),
+                ],
+                ['▶'],
+              ),
+              h.span(
+                [h.Class('flex-1 truncate text-lg group-hover:text-signal')],
+                [title],
+              ),
+              h.span(
+                [h.Class('font-mono text-xs text-ink-faint')],
+                [
+                  Option.match(maybeDurationMs, {
+                    onNone: () => '',
+                    onSome: formatDuration,
+                  }),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
     ComingSoon: ({ songId, title }) =>
       h.keyed('li')(
         songId,
-        [h.Class('flex items-center gap-4 py-3 text-ink-faint'), h.AriaDisabled(true)],
+        [
+          h.Class('flex items-center gap-4 py-3 text-ink-faint'),
+          h.AriaDisabled(true),
+        ],
         [
           h.span([h.Class('w-6 font-mono text-xs')], [indexLabel(index)]),
           h.span([h.Class('flex-1 truncate text-lg')], [title]),
@@ -190,7 +221,10 @@ const fanCallView = (viewer: Viewer, h: HtmlBuilder<Message>): Html =>
           h.div(
             [],
             [
-              h.p([h.Class('text-[11px] tracking-[0.2em] text-signal')], ['JOIN THE LIST']),
+              h.p(
+                [h.Class('text-[11px] tracking-[0.2em] text-signal')],
+                ['JOIN THE LIST'],
+              ),
               h.p(
                 [h.Class('text-lg text-lcd-ink')],
                 ['Be first to hear new songs, drops and shows.'],
@@ -200,7 +234,10 @@ const fanCallView = (viewer: Viewer, h: HtmlBuilder<Message>): Html =>
           h.div(
             [h.Class('flex gap-2')],
             [
-              h.a([h.Href(joinRouter()), h.Class('key key-signal')], ['Become a fan']),
+              h.a(
+                [h.Href(joinRouter()), h.Class('key key-signal')],
+                ['Become a fan'],
+              ),
               h.a([h.Href(signInRouter()), h.Class('key')], ['Sign in']),
             ],
           ),
@@ -208,7 +245,11 @@ const fanCallView = (viewer: Viewer, h: HtmlBuilder<Message>): Html =>
       )
     : h.empty
 
-const catalogView = (catalog: Catalog, viewer: Viewer, h: HtmlBuilder<Message>): Html => {
+const catalogView = (
+  catalog: Catalog,
+  viewer: Viewer,
+  h: HtmlBuilder<Message>,
+): Html => {
   const isEmpty =
     Array.isReadonlyArrayEmpty(catalog.albums) &&
     Array.isReadonlyArrayEmpty(catalog.singles)
@@ -220,12 +261,19 @@ const catalogView = (catalog: Catalog, viewer: Viewer, h: HtmlBuilder<Message>):
         [
           h.p([h.Class('label')], ['Now streaming']),
           h.h1(
-            [h.Class('text-5xl font-medium leading-none tracking-tighter sm:text-7xl')],
+            [
+              h.Class(
+                'text-5xl font-medium leading-none tracking-tighter sm:text-7xl',
+              ),
+            ],
             [catalog.profile.name],
           ),
           catalog.profile.tagline === ''
             ? h.empty
-            : h.p([h.Class('max-w-xl text-lg text-ink-soft')], [catalog.profile.tagline]),
+            : h.p(
+                [h.Class('max-w-xl text-lg text-ink-soft')],
+                [catalog.profile.tagline],
+              ),
           isEmpty
             ? h.empty
             : h.button(
@@ -249,7 +297,10 @@ const catalogView = (catalog: Catalog, viewer: Viewer, h: HtmlBuilder<Message>):
             h.div(
               [h.Class('mb-2 flex items-baseline justify-between gap-3')],
               [
-                h.h2([h.Class('text-2xl font-medium tracking-tight')], [album.title]),
+                h.h2(
+                  [h.Class('text-2xl font-medium tracking-tight')],
+                  [album.title],
+                ),
                 h.span([h.Class('label')], [`${tracks.length} tracks`]),
               ],
             ),
@@ -262,7 +313,10 @@ const catalogView = (catalog: Catalog, viewer: Viewer, h: HtmlBuilder<Message>):
         : h.section(
             [h.Class('panel p-4 sm:p-6'), h.AriaLabel('Singles')],
             [
-              h.h2([h.Class('mb-2 text-2xl font-medium tracking-tight')], ['Singles']),
+              h.h2(
+                [h.Class('mb-2 text-2xl font-medium tracking-tight')],
+                ['Singles'],
+              ),
               trackListView(catalog.singles, h),
             ],
           ),

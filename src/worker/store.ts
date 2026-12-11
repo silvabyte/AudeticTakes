@@ -184,15 +184,17 @@ const make = Effect.gen(function* () {
       Effect.map(rows => Option.map(Array.head(rows), toSong)),
     )
 
-  const listSongs = sql<SongRow>`SELECT * FROM songs ORDER BY updated_at DESC`.pipe(
-    orDie,
-    Effect.map(Array.map(toSong)),
-  )
+  const listSongs =
+    sql<SongRow>`SELECT * FROM songs ORDER BY updated_at DESC`.pipe(
+      orDie,
+      Effect.map(Array.map(toSong)),
+    )
 
-  const listAllTakes = sql<TakeRow>`SELECT * FROM takes ORDER BY number ASC`.pipe(
-    orDie,
-    Effect.map(Array.map(toTake)),
-  )
+  const listAllTakes =
+    sql<TakeRow>`SELECT * FROM takes ORDER BY number ASC`.pipe(
+      orDie,
+      Effect.map(Array.map(toTake)),
+    )
 
   const takesForSong = (songId: SongId) =>
     sql<TakeRow>`SELECT * FROM takes WHERE song_id = ${songId} ORDER BY number ASC`.pipe(
@@ -200,10 +202,11 @@ const make = Effect.gen(function* () {
       Effect.map(Array.map(toTake)),
     )
 
-  const listAlbums = sql<AlbumRow>`SELECT * FROM albums ORDER BY created_at DESC`.pipe(
-    orDie,
-    Effect.map(Array.map(toAlbum)),
-  )
+  const listAlbums =
+    sql<AlbumRow>`SELECT * FROM albums ORDER BY created_at DESC`.pipe(
+      orDie,
+      Effect.map(Array.map(toAlbum)),
+    )
 
   const findAlbum = (albumId: AlbumId) =>
     sql<AlbumRow>`SELECT * FROM albums WHERE id = ${albumId}`.pipe(
@@ -275,7 +278,9 @@ const make = Effect.gen(function* () {
                       ),
                     )
                   : nextTrackNumber(albumId).pipe(
-                      Effect.map(trackNumber => placement(albumId, trackNumber)),
+                      Effect.map(trackNumber =>
+                        placement(albumId, trackNumber),
+                      ),
                     ),
             }),
         },
@@ -349,9 +354,10 @@ const make = Effect.gen(function* () {
 
   const findTake = (takeId: TakeId) =>
     Effect.gen(function* () {
-      const rows = yield* sql<TakeRow>`SELECT * FROM takes WHERE id = ${takeId}`.pipe(
-        orDie,
-      )
+      const rows =
+        yield* sql<TakeRow>`SELECT * FROM takes WHERE id = ${takeId}`.pipe(
+          orDie,
+        )
       const maybeRow = Array.head(rows)
       if (Option.isNone(maybeRow)) {
         return Option.none<StoredTake>()
@@ -433,12 +439,11 @@ const make = Effect.gen(function* () {
     SELECT name, tagline FROM profile WHERE id = 1
   `.pipe(
     orDie,
-    Effect.map(
-      (rows): Profile =>
-        Option.match(Array.head(rows), {
-          onNone: () => ({ name: env.ARTIST_NAME, tagline: '' }),
-          onSome: row => ({ name: row.name, tagline: row.tagline }),
-        }),
+    Effect.map((rows): Profile =>
+      Option.match(Array.head(rows), {
+        onNone: () => ({ name: env.ARTIST_NAME, tagline: '' }),
+        onSome: row => ({ name: row.name, tagline: row.tagline }),
+      }),
     ),
   )
 
@@ -492,10 +497,11 @@ const make = Effect.gen(function* () {
       return toFan(rows[0]!)
     })
 
-  const listFans = sql<FanRow>`SELECT * FROM fans ORDER BY created_at DESC`.pipe(
-    orDie,
-    Effect.map(Array.map(toFan)),
-  )
+  const listFans =
+    sql<FanRow>`SELECT * FROM fans ORDER BY created_at DESC`.pipe(
+      orDie,
+      Effect.map(Array.map(toFan)),
+    )
 
   const createSession = (
     tokenHash: string,

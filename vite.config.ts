@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs'
-
 import { defineConfig } from 'vite'
 
 import { foldkit } from '@foldkit/vite-plugin'

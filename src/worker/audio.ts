@@ -22,12 +22,17 @@ const UploadQuery = Schema.Struct({
   label: Schema.optionalKey(Schema.String),
 })
 
-const audioMimeType = (contentType: string | undefined): Option.Option<string> =>
+const audioMimeType = (
+  contentType: string | undefined,
+): Option.Option<string> =>
   Option.filter(
     Option.map(Option.fromUndefinedOr(contentType), value =>
       String.trim(value.split(';')[0] ?? ''),
     ),
-    value => value.startsWith('audio/') || value === 'video/webm' || value === 'video/mp4',
+    value =>
+      value.startsWith('audio/') ||
+      value === 'video/webm' ||
+      value === 'video/mp4',
   )
 
 const uploadTake = Effect.gen(function* () {
@@ -118,7 +123,6 @@ const uploadTake = Effect.gen(function* () {
   ),
 )
 
-
 interface ByteRange {
   readonly offset: number
   readonly length: number
@@ -176,7 +180,9 @@ const streamTake = Effect.gen(function* () {
       audioKey,
       Option.match(maybeRange, {
         onNone: () => ({}),
-        onSome: range => ({ range: { offset: range.offset, length: range.length } }),
+        onSome: range => ({
+          range: { offset: range.offset, length: range.length },
+        }),
       }),
     ),
   )
@@ -187,7 +193,9 @@ const streamTake = Effect.gen(function* () {
   const headers = new Headers({
     'content-type': take.mimeType,
     'accept-ranges': 'bytes',
-    'cache-control': viewerIsArtist ? 'private, max-age=0' : 'public, max-age=300',
+    'cache-control': viewerIsArtist
+      ? 'private, max-age=0'
+      : 'public, max-age=300',
     etag: object.httpEtag,
   })
 

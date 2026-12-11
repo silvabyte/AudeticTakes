@@ -38,9 +38,15 @@ export const songRouter = pipe(
   Route.mapTo(AppRoute.Song),
 )
 
-export const streamRouter = pipe(literal('stream'), Route.mapTo(AppRoute.Stream))
+export const streamRouter = pipe(
+  literal('stream'),
+  Route.mapTo(AppRoute.Stream),
+)
 
-export const signInRouter = pipe(literal('signin'), Route.mapTo(AppRoute.SignIn))
+export const signInRouter = pipe(
+  literal('signin'),
+  Route.mapTo(AppRoute.SignIn),
+)
 
 export const joinRouter = pipe(literal('join'), Route.mapTo(AppRoute.Join))
 

@@ -39,7 +39,11 @@ export const pageHeaderView = <Message>(
         [
           h.p([h.Class('label')], [eyebrow]),
           h.h1(
-            [h.Class('truncate text-3xl font-medium tracking-tight sm:text-4xl')],
+            [
+              h.Class(
+                'truncate text-3xl font-medium tracking-tight sm:text-4xl',
+              ),
+            ],
             [title],
           ),
         ],

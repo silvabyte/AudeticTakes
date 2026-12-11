@@ -184,7 +184,12 @@
       inset 0 -6px 14px rgb(0 0 0 / 0.25),
       0 0 0 10px var(--color-alu-light),
       0 0 0 11px var(--color-alu-dark),
-      0 14px 30px -10px color-mix(in srgb, color-mix(in srgb, var(--color-signal) 78%, black) 80%, transparent);
+      0 14px 30px -10px
+        color-mix(
+          in srgb,
+          color-mix(in srgb, var(--color-signal) 78%, black) 80%,
+          transparent
+        );
     transition: transform 80ms ease;
     cursor: pointer;
   }
@@ -271,7 +276,9 @@
     color-mix(in srgb, var(--color-signal) 76%, white),
     var(--color-signal) 60%
   );
-  box-shadow: 0 0 0 3px var(--color-alu-light), 0 2px 6px rgb(0 0 0 / 0.35);
+  box-shadow:
+    0 0 0 3px var(--color-alu-light),
+    0 2px 6px rgb(0 0 0 / 0.35);
 }
 .scrubber::-moz-range-thumb {
   width: 22px;
@@ -279,7 +286,9 @@
   border: 0;
   border-radius: 999px;
   background: var(--color-signal);
-  box-shadow: 0 0 0 3px var(--color-alu-light), 0 2px 6px rgb(0 0 0 / 0.35);
+  box-shadow:
+    0 0 0 3px var(--color-alu-light),
+    0 2px 6px rgb(0 0 0 / 0.35);
 }
 
 /* The artist's own look. Upstream updates never change artist/, and this

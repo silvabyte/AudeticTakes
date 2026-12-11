@@ -100,7 +100,11 @@ export const initModel = (): Model => ({
 
 // UPDATE
 
-export type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+export type UpdateReturn = Update.ReturnWithOutMessage<
+  Model,
+  Message,
+  OutMessage
+>
 
 const nonEmpty = (value: string): Option.Option<string> =>
   Option.liftPredicate(String.trim(value), String.isNonEmpty)
@@ -141,7 +145,9 @@ export const update = (model: Model, message: Message) =>
       model.submission._tag === 'Submitting'
         ? { model }
         : {
-            model: modifyFields(model, { submission: () => Submission.Submitting() }),
+            model: modifyFields(model, {
+              submission: () => Submission.Submitting(),
+            }),
             commands: [Join({ signup: toSignup(model) })],
           },
     SucceededJoin: ({ viewer }) => ({
@@ -149,7 +155,9 @@ export const update = (model: Model, message: Message) =>
       outMessage: OutMessage.SignedIn({ viewer }),
     }),
     FailedJoin: ({ reason }) => ({
-      model: modifyFields(model, { submission: () => Submission.Failed({ reason }) }),
+      model: modifyFields(model, {
+        submission: () => Submission.Failed({ reason }),
+      }),
     }),
   })
 
@@ -163,7 +171,11 @@ interface FieldSpec {
   readonly isRequired?: boolean
 }
 
-const fieldView = (model: Model, spec: FieldSpec, h: HtmlBuilder<Message>): Html =>
+const fieldView = (
+  model: Model,
+  spec: FieldSpec,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.div(
     [h.Class('flex flex-col gap-1.5')],
     [
@@ -184,9 +196,25 @@ const fieldView = (model: Model, spec: FieldSpec, h: HtmlBuilder<Message>): Html
   )
 
 const accountFields: ReadonlyArray<FieldSpec> = [
-  { field: 'fullName', label: 'Full name', autocomplete: 'name', isRequired: true },
-  { field: 'username', label: 'Username', autocomplete: 'username', isRequired: true },
-  { field: 'email', label: 'Email', type: 'email', autocomplete: 'email', isRequired: true },
+  {
+    field: 'fullName',
+    label: 'Full name',
+    autocomplete: 'name',
+    isRequired: true,
+  },
+  {
+    field: 'username',
+    label: 'Username',
+    autocomplete: 'username',
+    isRequired: true,
+  },
+  {
+    field: 'email',
+    label: 'Email',
+    type: 'email',
+    autocomplete: 'email',
+    isRequired: true,
+  },
   {
     field: 'password',
     label: 'Password',
@@ -198,16 +226,35 @@ const accountFields: ReadonlyArray<FieldSpec> = [
 ]
 
 const addressFields: ReadonlyArray<FieldSpec> = [
-  { field: 'line1', label: 'Address', autocomplete: 'address-line1', isRequired: true },
+  {
+    field: 'line1',
+    label: 'Address',
+    autocomplete: 'address-line1',
+    isRequired: true,
+  },
   { field: 'line2', label: 'Apt, suite', autocomplete: 'address-line2' },
-  { field: 'city', label: 'City', autocomplete: 'address-level2', isRequired: true },
+  {
+    field: 'city',
+    label: 'City',
+    autocomplete: 'address-level2',
+    isRequired: true,
+  },
   { field: 'region', label: 'State / region', autocomplete: 'address-level1' },
-  { field: 'postalCode', label: 'Postal code', autocomplete: 'postal-code', isRequired: true },
-  { field: 'country', label: 'Country', autocomplete: 'country-name', isRequired: true },
+  {
+    field: 'postalCode',
+    label: 'Postal code',
+    autocomplete: 'postal-code',
+    isRequired: true,
+  },
+  {
+    field: 'country',
+    label: 'Country',
+    autocomplete: 'country-name',
+    isRequired: true,
+  },
 ]
 
-export const view = Submodel.defineView<Model, Message>(
-  (model, h): Html =>
+export const view = Submodel.defineView<Model, Message>((model, h): Html =>
   h.div(
     [h.Class('mx-auto flex w-full max-w-lg flex-col gap-6 pt-8')],
     [
@@ -215,7 +262,10 @@ export const view = Submodel.defineView<Model, Message>(
         [],
         [
           h.p([h.Class('label')], ['Fan club']),
-          h.h1([h.Class('text-4xl font-medium tracking-tight')], ['Become a fan']),
+          h.h1(
+            [h.Class('text-4xl font-medium tracking-tight')],
+            ['Become a fan'],
+          ),
           h.p(
             [h.Class('mt-2 text-ink-soft')],
             ['Get new songs first, plus news about drops and shows.'],
@@ -223,7 +273,10 @@ export const view = Submodel.defineView<Model, Message>(
         ],
       ),
       h.form(
-        [h.Class('panel flex flex-col gap-4 p-5'), h.OnSubmit(Message.SubmittedForm())],
+        [
+          h.Class('panel flex flex-col gap-4 p-5'),
+          h.OnSubmit(Message.SubmittedForm()),
+        ],
         [
           ...accountFields.map(spec => fieldView(model, spec, h)),
           h.label(
@@ -240,7 +293,11 @@ export const view = Submodel.defineView<Model, Message>(
           ),
           model.wantsMail
             ? h.fieldset(
-                [h.Class('grid gap-4 border-t border-alu-dark pt-4 sm:grid-cols-2')],
+                [
+                  h.Class(
+                    'grid gap-4 border-t border-alu-dark pt-4 sm:grid-cols-2',
+                  ),
+                ],
                 addressFields.map(spec => fieldView(model, spec, h)),
               )
             : h.empty,
@@ -264,9 +321,12 @@ export const view = Submodel.defineView<Model, Message>(
         [h.Class('text-center text-sm text-ink-soft')],
         [
           'Already a fan? ',
-          h.a([h.Href(signInRouter()), h.Class('text-signal underline')], ['Sign in']),
+          h.a(
+            [h.Href(signInRouter()), h.Class('text-signal underline')],
+            ['Sign in'],
+          ),
         ],
       ),
     ],
-  )
+  ),
 )

@@ -1,9 +1,5 @@
 import { Effect, Option, Predicate, Schema } from 'effect'
-import {
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-} from 'effect/http'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { HttpApiClient } from 'effect/http-api'
 import { Http } from 'foldkit'
 

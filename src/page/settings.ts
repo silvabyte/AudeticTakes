@@ -50,9 +50,13 @@ export type Message = typeof Message.Type
 const LoadProfile = Command.define('LoadProfile', {
   messages: [Message.SucceededLoadProfile, Message.FailedLoadProfile],
   execute: withApi(client => client.public.catalog()).pipe(
-    Effect.map(catalog => Message.SucceededLoadProfile({ profile: catalog.profile })),
+    Effect.map(catalog =>
+      Message.SucceededLoadProfile({ profile: catalog.profile }),
+    ),
     Effect.catch(error =>
-      Effect.succeed(Message.FailedLoadProfile({ reason: describeFailure(error) })),
+      Effect.succeed(
+        Message.FailedLoadProfile({ reason: describeFailure(error) }),
+      ),
     ),
   ),
 })
@@ -64,7 +68,9 @@ const SaveProfile = Command.define('SaveProfile', {
     withApi(client => client.studio.updateProfile({ payload: profile })).pipe(
       Effect.map(saved => Message.SucceededSaveProfile({ profile: saved })),
       Effect.catch(error =>
-        Effect.succeed(Message.FailedSaveProfile({ reason: describeFailure(error) })),
+        Effect.succeed(
+          Message.FailedSaveProfile({ reason: describeFailure(error) }),
+        ),
       ),
     ),
 })
@@ -74,7 +80,9 @@ const LoadFans = Command.define('LoadFans', {
   execute: withApi(client => client.studio.fans()).pipe(
     Effect.map(fans => Message.SucceededLoadFans({ fans })),
     Effect.catch(error =>
-      Effect.succeed(Message.FailedLoadFans({ reason: describeFailure(error) })),
+      Effect.succeed(
+        Message.FailedLoadFans({ reason: describeFailure(error) }),
+      ),
     ),
   ),
 })
@@ -94,7 +102,13 @@ export const init = (): Update.Return<Model, Message> => ({
 
 export type UpdateReturn = Update.Return<Model, Message>
 
-const editing = (model: Model, modify: (form: { name: string; tagline: string }) => { name: string; tagline: string }): Model =>
+const editing = (
+  model: Model,
+  modify: (form: { name: string; tagline: string }) => {
+    name: string
+    tagline: string
+  },
+): Model =>
   ProfileForm.match(model.profile, {
     Editing: form =>
       modifyFields(model, {
@@ -120,27 +134,39 @@ export const update = (model: Model, message: Message) =>
             model: modifyFields(model, {
               profile: () =>
                 ProfileForm.Saving({
-                  name: model.profile._tag === 'Editing' ? model.profile.name : '',
-                  tagline: model.profile._tag === 'Editing' ? model.profile.tagline : '',
+                  name:
+                    model.profile._tag === 'Editing' ? model.profile.name : '',
+                  tagline:
+                    model.profile._tag === 'Editing'
+                      ? model.profile.tagline
+                      : '',
                 }),
             }),
             commands: [
               SaveProfile({
-                profile: { name: model.profile.name, tagline: model.profile.tagline },
+                profile: {
+                  name: model.profile.name,
+                  tagline: model.profile.tagline,
+                },
               }),
             ],
           }
         : { model },
     SucceededLoadProfile: ({ profile }) => ({
-      model: modifyFields(model, { profile: () => ProfileForm.Editing(profile) }),
+      model: modifyFields(model, {
+        profile: () => ProfileForm.Editing(profile),
+      }),
     }),
     FailedLoadProfile: ({ reason }) => ({
-      model: modifyFields(model, { profile: () => ProfileForm.Failed({ reason }) }),
+      model: modifyFields(model, {
+        profile: () => ProfileForm.Failed({ reason }),
+      }),
     }),
     SucceededSaveProfile: ({ profile }) => ({
       model: modifyFields(model, {
         profile: () => ProfileForm.Editing(profile),
-        maybeSavedNotice: () => Option.some('Saved. Your public page is updated.'),
+        maybeSavedNotice: () =>
+          Option.some('Saved. Your public page is updated.'),
       }),
     }),
     FailedSaveProfile: ({ reason }) =>
@@ -156,10 +182,14 @@ export const update = (model: Model, message: Message) =>
         Failed: () => ({ model }),
       }),
     SucceededLoadFans: ({ fans }) => ({
-      model: modifyFields(model, { fans: () => FansData.Success({ data: fans }) }),
+      model: modifyFields(model, {
+        fans: () => FansData.Success({ data: fans }),
+      }),
     }),
     FailedLoadFans: ({ reason }) => ({
-      model: modifyFields(model, { fans: () => FansData.Failure({ error: reason }) }),
+      model: modifyFields(model, {
+        fans: () => FansData.Failure({ error: reason }),
+      }),
     }),
   })
 
@@ -175,7 +205,10 @@ const profileFormView = (
   h.form(
     [h.Class('flex flex-col gap-4'), h.OnSubmit(Message.SubmittedProfile())],
     [
-      h.label([h.Class('label'), h.For('profile-name')], ['Artist or band name']),
+      h.label(
+        [h.Class('label'), h.For('profile-name')],
+        ['Artist or band name'],
+      ),
       h.input([
         h.Id('profile-name'),
         h.Class('field text-xl'),
@@ -201,7 +234,10 @@ const profileFormView = (
           Option.match(model.maybeSavedNotice, {
             onNone: () => h.empty,
             onSome: notice =>
-              h.span([h.Class('text-sm text-ink-soft'), h.AriaLive('polite')], [notice]),
+              h.span(
+                [h.Class('text-sm text-ink-soft'), h.AriaLive('polite')],
+                [notice],
+              ),
           }),
         ],
       ),
@@ -211,7 +247,10 @@ const profileFormView = (
 const fansView = (fans: ReadonlyArray<Fan>, h: HtmlBuilder<Message>): Html =>
   Array.match(fans, {
     onEmpty: () =>
-      h.p([h.Class('label py-6 text-center')], ['No fans yet — share your page']),
+      h.p(
+        [h.Class('label py-6 text-center')],
+        ['No fans yet — share your page'],
+      ),
     onNonEmpty: nonEmptyFans =>
       h.div(
         [h.Class('overflow-x-auto')],
@@ -224,8 +263,10 @@ const fansView = (fans: ReadonlyArray<Fan>, h: HtmlBuilder<Message>): Html =>
                 [
                   h.tr(
                     [h.Class('label')],
-                    Array.map(['Name', 'Username', 'Email', 'Phone', 'Mail', 'Joined'], heading =>
-                      h.th([h.Class('py-2 pr-4 font-normal')], [heading]),
+                    Array.map(
+                      ['Name', 'Username', 'Email', 'Phone', 'Mail', 'Joined'],
+                      heading =>
+                        h.th([h.Class('py-2 pr-4 font-normal')], [heading]),
                     ),
                   ),
                 ],
@@ -233,23 +274,36 @@ const fansView = (fans: ReadonlyArray<Fan>, h: HtmlBuilder<Message>): Html =>
               h.tbody(
                 [h.Class('divide-y divide-alu-dark')],
                 Array.map(nonEmptyFans, fan =>
-                  h.keyed('tr')(fan.id, [], [
-                    h.td([h.Class('py-2 pr-4')], [fan.fullName]),
-                    h.td([h.Class('py-2 pr-4 font-mono text-xs')], [fan.username]),
-                    h.td([h.Class('py-2 pr-4')], [fan.email]),
-                    h.td([h.Class('py-2 pr-4')], [Option.getOrElse(fan.maybePhone, () => '—')]),
-                    h.td(
-                      [h.Class('py-2 pr-4')],
-                      [
-                        Option.match(fan.maybeMailingAddress, {
-                          onNone: () => '—',
-                          onSome: address =>
-                            `${address.city}${address.country === '' ? '' : `, ${address.country}`}`,
-                        }),
-                      ],
-                    ),
-                    h.td([h.Class('py-2 pr-4 text-ink-soft')], [formatDate(fan.createdAt)]),
-                  ]),
+                  h.keyed('tr')(
+                    fan.id,
+                    [],
+                    [
+                      h.td([h.Class('py-2 pr-4')], [fan.fullName]),
+                      h.td(
+                        [h.Class('py-2 pr-4 font-mono text-xs')],
+                        [fan.username],
+                      ),
+                      h.td([h.Class('py-2 pr-4')], [fan.email]),
+                      h.td(
+                        [h.Class('py-2 pr-4')],
+                        [Option.getOrElse(fan.maybePhone, () => '—')],
+                      ),
+                      h.td(
+                        [h.Class('py-2 pr-4')],
+                        [
+                          Option.match(fan.maybeMailingAddress, {
+                            onNone: () => '—',
+                            onSome: address =>
+                              `${address.city}${address.country === '' ? '' : `, ${address.country}`}`,
+                          }),
+                        ],
+                      ),
+                      h.td(
+                        [h.Class('py-2 pr-4 text-ink-soft')],
+                        [formatDate(fan.createdAt)],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -275,8 +329,7 @@ const versionView = (h: HtmlBuilder<Message>): Html =>
     ],
   )
 
-export const view = Submodel.defineView<Model, Message>(
-  (model, h): Html =>
+export const view = Submodel.defineView<Model, Message>((model, h): Html =>
   h.div(
     [h.Class('flex flex-col gap-6')],
     [
@@ -287,9 +340,12 @@ export const view = Submodel.defineView<Model, Message>(
           h.h2([h.Class('label')], ['Public profile']),
           ProfileForm.match(model.profile, {
             Loading: () => h.p([h.Class('label')], ['Loading…']),
-            Failed: ({ reason }) => h.p([h.Role('alert'), h.Class('text-signal')], [reason]),
-            Editing: ({ name, tagline }) => profileFormView(name, tagline, false, model, h),
-            Saving: ({ name, tagline }) => profileFormView(name, tagline, true, model, h),
+            Failed: ({ reason }) =>
+              h.p([h.Role('alert'), h.Class('text-signal')], [reason]),
+            Editing: ({ name, tagline }) =>
+              profileFormView(name, tagline, false, model, h),
+            Saving: ({ name, tagline }) =>
+              profileFormView(name, tagline, true, model, h),
           }),
         ],
       ),
@@ -302,7 +358,8 @@ export const view = Submodel.defineView<Model, Message>(
               h.h2([h.Class('label')], ['Fans']),
               Option.match(AsyncData.getData(model.fans), {
                 onNone: () => h.empty,
-                onSome: fans => h.span([h.Class('label')], [`${fans.length} total`]),
+                onSome: fans =>
+                  h.span([h.Class('label')], [`${fans.length} total`]),
               }),
             ],
           ),
@@ -311,5 +368,5 @@ export const view = Submodel.defineView<Model, Message>(
       ),
       versionView(h),
     ],
-  )
+  ),
 )

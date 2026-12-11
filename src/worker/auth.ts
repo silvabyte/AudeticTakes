@@ -1,7 +1,13 @@
 import { Clock, Duration, Effect, Option, String } from 'effect'
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from 'effect/http'
 
-import { Conflict, FanSignup, Invalid, NotAllowed, NotSignedIn } from '../shared/api'
+import {
+  Conflict,
+  FanSignup,
+  Invalid,
+  NotAllowed,
+  NotSignedIn,
+} from '../shared/api'
 import { FanId, Viewer } from '../shared/domain'
 import {
   hashPassword,
@@ -50,7 +56,11 @@ export const currentViewer = Effect.gen(function* () {
   return Option.match(maybeFan, {
     onNone: () => Viewer.Visitor(),
     onSome: fan =>
-      Viewer.Fan({ id: fan.id, username: fan.username, fullName: fan.fullName }),
+      Viewer.Fan({
+        id: fan.id,
+        username: fan.username,
+        fullName: fan.fullName,
+      }),
   })
 })
 
@@ -154,7 +164,8 @@ export const joinAsFan = (signup: FanSignup) =>
 
     if (!USERNAME_PATTERN.test(username)) {
       return yield* new Invalid({
-        message: 'Usernames are 3-32 letters, numbers, dots, dashes or underscores.',
+        message:
+          'Usernames are 3-32 letters, numbers, dots, dashes or underscores.',
       })
     }
     if (username.toLowerCase() === env.ARTIST_USERNAME.toLowerCase()) {

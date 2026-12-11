@@ -52,11 +52,15 @@ const SignIn = Command.define('SignIn', {
       Effect.map(viewer => Message.SucceededSignIn({ viewer })),
       Effect.catchTag('NotSignedIn', () =>
         Effect.succeed(
-          Message.FailedSignIn({ reason: 'That username and password do not match.' }),
+          Message.FailedSignIn({
+            reason: 'That username and password do not match.',
+          }),
         ),
       ),
       Effect.catch(error =>
-        Effect.succeed(Message.FailedSignIn({ reason: describeFailure(error) })),
+        Effect.succeed(
+          Message.FailedSignIn({ reason: describeFailure(error) }),
+        ),
       ),
     ),
 })
@@ -71,7 +75,11 @@ export const initModel = (): Model => ({
 
 // UPDATE
 
-export type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+export type UpdateReturn = Update.ReturnWithOutMessage<
+  Model,
+  Message,
+  OutMessage
+>
 
 export const update = (model: Model, message: Message) =>
   Message.match<UpdateReturn>(message, {
@@ -87,7 +95,9 @@ export const update = (model: Model, message: Message) =>
       String.isEmpty(model.password)
         ? { model }
         : {
-            model: modifyFields(model, { submission: () => Submission.Submitting() }),
+            model: modifyFields(model, {
+              submission: () => Submission.Submitting(),
+            }),
             commands: [
               SignIn({ username: model.username, password: model.password }),
             ],
@@ -106,8 +116,7 @@ export const update = (model: Model, message: Message) =>
 
 // VIEW
 
-export const view = Submodel.defineView<Model, Message>(
-  (model, h): Html =>
+export const view = Submodel.defineView<Model, Message>((model, h): Html =>
   h.div(
     [h.Class('mx-auto flex w-full max-w-sm flex-col gap-6 pt-8')],
     [
@@ -119,7 +128,10 @@ export const view = Submodel.defineView<Model, Message>(
         ],
       ),
       h.form(
-        [h.Class('panel flex flex-col gap-4 p-5'), h.OnSubmit(Message.SubmittedForm())],
+        [
+          h.Class('panel flex flex-col gap-4 p-5'),
+          h.OnSubmit(Message.SubmittedForm()),
+        ],
         [
           h.label([h.Class('label'), h.For('signin-username')], ['Username']),
           h.input([
@@ -150,7 +162,11 @@ export const view = Submodel.defineView<Model, Message>(
               h.Class('key key-signal mt-2'),
               h.Disabled(model.submission._tag === 'Submitting'),
             ],
-            [model.submission._tag === 'Submitting' ? 'Signing in…' : 'Sign in'],
+            [
+              model.submission._tag === 'Submitting'
+                ? 'Signing in…'
+                : 'Sign in',
+            ],
           ),
         ],
       ),
@@ -158,9 +174,12 @@ export const view = Submodel.defineView<Model, Message>(
         [h.Class('text-center text-sm text-ink-soft')],
         [
           'New here? ',
-          h.a([h.Href(joinRouter()), h.Class('text-signal underline')], ['Become a fan']),
+          h.a(
+            [h.Href(joinRouter()), h.Class('text-signal underline')],
+            ['Become a fan'],
+          ),
         ],
       ),
     ],
-  )
+  ),
 )

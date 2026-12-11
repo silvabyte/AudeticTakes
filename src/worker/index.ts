@@ -1,7 +1,8 @@
-import { D1Client } from '@effect/sql-d1'
 import { Layer } from 'effect'
 import { HttpRouter, HttpServer } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
+
+import { D1Client } from '@effect/sql-d1'
 
 import { AudeticApi } from '../shared/api'
 import { AudioRoutes } from './audio'
@@ -50,7 +51,9 @@ export default {
       return env.ASSETS.fetch(request)
     }
     if (isCrossSiteWrite(request, url)) {
-      return Promise.resolve(new Response('Cross-site request refused', { status: 403 }))
+      return Promise.resolve(
+        new Response('Cross-site request refused', { status: 403 }),
+      )
     }
     cachedHandler ??= makeHandler(env)
     return cachedHandler(request)

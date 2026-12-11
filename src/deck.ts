@@ -9,7 +9,13 @@ import {
   Stream,
   String,
 } from 'effect'
-import { AsyncData, Command, ManagedResource, Submodel, type Update } from 'foldkit'
+import {
+  AsyncData,
+  Command,
+  ManagedResource,
+  Submodel,
+  type Update,
+} from 'foldkit'
 import { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { defineTaggedUnion } from 'foldkit/schema'
@@ -17,10 +23,10 @@ import { modifyFields } from 'foldkit/struct'
 
 import { describeFailure, uploadTake, withApi } from './api'
 import { libraryRouter } from './route'
-import { asyncView } from './ui'
 import { SongId, type SongWithTakes, formatDuration } from './shared/domain'
 import * as Stash from './stash'
 import { StashedTake } from './stash'
+import { asyncView } from './ui'
 
 // DOMAIN
 
@@ -217,7 +223,9 @@ export const StartRecording = Command.define('StartRecording', {
     Effect.map(atMs => Message.CompletedStartRecording({ atMs })),
     Effect.catch(() =>
       Effect.succeed(
-        Message.FailedAcquireMicrophone({ reason: 'Recording could not start.' }),
+        Message.FailedAcquireMicrophone({
+          reason: 'Recording could not start.',
+        }),
       ),
     ),
   ),
@@ -281,7 +289,9 @@ export const StopRecording = Command.define('StopRecording', {
       Effect.timeout(Duration.seconds(10)),
       Effect.catch(() =>
         Effect.succeed(
-          Message.FailedStopRecording({ reason: 'The recording could not be saved.' }),
+          Message.FailedStopRecording({
+            reason: 'The recording could not be saved.',
+          }),
         ),
       ),
     ),
@@ -296,7 +306,8 @@ export const StashTake = Command.define('StashTake', {
       Effect.catch(() =>
         Effect.succeed(
           Message.FailedStashTake({
-            reason: 'This device could not keep a backup of the take. Save it now.',
+            reason:
+              'This device could not keep a backup of the take. Save it now.',
           }),
         ),
       ),
@@ -336,7 +347,9 @@ export const LoadSongs = Command.define('LoadSongs', {
       }),
     ),
     Effect.catch(error =>
-      Effect.succeed(Message.FailedLoadSongs({ reason: describeFailure(error) })),
+      Effect.succeed(
+        Message.FailedLoadSongs({ reason: describeFailure(error) }),
+      ),
     ),
   ),
 })
@@ -451,7 +464,10 @@ const startSave = (
   take: StashedTake,
   target: SaveTarget,
 ): UpdateReturn => ({
-  model: withDeck(model, Deck.Captured({ take, step: SaveStep.Saving({ target }) })),
+  model: withDeck(
+    model,
+    Deck.Captured({ take, step: SaveStep.Saving({ target }) }),
+  ),
   commands: [UploadCapturedTake({ take, target })],
 })
 
@@ -523,7 +539,8 @@ export const update = (model: Model, message: Message) =>
       Deck.match<UpdateReturn>(model.deck, {
         Captured: ({ take }) => ({
           model: modifyFields(withDeck(model, Deck.Ready()), {
-            stashed: () => Array.filter(model.stashed, stashed => stashed.id !== take.id),
+            stashed: () =>
+              Array.filter(model.stashed, stashed => stashed.id !== take.id),
           }),
           commands: [DropStashedTake({ id: take.id })],
         }),
@@ -600,7 +617,10 @@ export const update = (model: Model, message: Message) =>
             ? startSave(
                 model,
                 take,
-                SaveTarget.ExistingSong({ songId: step.songId, title: step.title }),
+                SaveTarget.ExistingSong({
+                  songId: step.songId,
+                  title: step.title,
+                }),
               )
             : { model },
         Ready: () => ({ model }),
@@ -853,7 +873,11 @@ export const streamTicks = Stream.tick(TICK_INTERVAL).pipe(
 
 const LEVEL_BARS = 24
 
-const levelMeterView = (level: number, isLive: boolean, h: HtmlBuilder<Message>): Html => {
+const levelMeterView = (
+  level: number,
+  isLive: boolean,
+  h: HtmlBuilder<Message>,
+): Html => {
   const litBars = Math.round(Math.sqrt(level) * LEVEL_BARS)
   return h.div(
     [h.Class('flex h-6 items-end gap-[3px]'), h.AriaHidden(true)],
@@ -897,7 +921,11 @@ const screenView = (model: Model, h: HtmlBuilder<Message>): Html => {
     [h.Class('lcd flex flex-col gap-3 p-4')],
     [
       h.div(
-        [h.Class('flex items-center justify-between text-[11px] tracking-[0.2em]')],
+        [
+          h.Class(
+            'flex items-center justify-between text-[11px] tracking-[0.2em]',
+          ),
+        ],
         [
           h.span(
             [h.Class(isLive ? 'text-signal' : 'text-lcd-dim')],
@@ -908,7 +936,9 @@ const screenView = (model: Model, h: HtmlBuilder<Message>): Html => {
       ),
       h.p(
         [
-          h.Class('text-6xl font-light tabular-nums tracking-tight text-lcd-ink sm:text-7xl'),
+          h.Class(
+            'text-6xl font-light tabular-nums tracking-tight text-lcd-ink sm:text-7xl',
+          ),
           h.AriaLive('polite'),
         ],
         [formatDuration(elapsedMs(model))],
@@ -942,7 +972,10 @@ const controlsView = (model: Model, h: HtmlBuilder<Message>): Html => {
           h.OnClick(Message.ClickedPause()),
         ],
         [
-          h.span([h.AriaHidden(true)], [model.deck._tag === 'Paused' ? '▶' : '❚❚']),
+          h.span(
+            [h.AriaHidden(true)],
+            [model.deck._tag === 'Paused' ? '▶' : '❚❚'],
+          ),
           h.span(
             [h.Class('hidden sm:inline'), h.AriaHidden(true)],
             [model.deck._tag === 'Paused' ? '\u00a0Resume' : '\u00a0Pause'],
@@ -953,21 +986,31 @@ const controlsView = (model: Model, h: HtmlBuilder<Message>): Html => {
         h.Type('button'),
         h.Class('rec-button justify-self-center'),
         h.AriaLabel(recordLabel),
-        h.DataAttribute('live', model.deck._tag === 'Recording' ? 'true' : 'false'),
-        h.Disabled(model.deck._tag === 'Arming' || model.deck._tag === 'Stopping'),
+        h.DataAttribute(
+          'live',
+          model.deck._tag === 'Recording' ? 'true' : 'false',
+        ),
+        h.Disabled(
+          model.deck._tag === 'Arming' || model.deck._tag === 'Stopping',
+        ),
         h.OnClick(Message.ClickedRecord()),
       ]),
       h.button(
         [
           h.Type('button'),
-          h.Class('key key-ink size-14 justify-self-end px-0 sm:size-auto sm:px-4'),
+          h.Class(
+            'key key-ink size-14 justify-self-end px-0 sm:size-auto sm:px-4',
+          ),
           h.AriaLabel('Stop'),
           h.Disabled(!isRolling),
           h.OnClick(Message.ClickedStop()),
         ],
         [
           h.span([h.AriaHidden(true)], ['■']),
-          h.span([h.Class('hidden sm:inline'), h.AriaHidden(true)], ['\u00a0Stop']),
+          h.span(
+            [h.Class('hidden sm:inline'), h.AriaHidden(true)],
+            ['\u00a0Stop'],
+          ),
         ],
       ),
     ],
@@ -991,21 +1034,33 @@ const songPickerView = (
         h.ul(
           [h.Class('max-h-72 divide-y divide-alu-dark overflow-y-auto')],
           Array.map(songsFound, song =>
-            h.keyed('li')(song.songId, [], [
-              h.button(
-                [
-                  h.Type('button'),
-                  h.Class('flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:text-signal'),
-                  h.OnClick(
-                    Message.SelectedSong({ songId: song.songId, title: song.title }),
-                  ),
-                ],
-                [
-                  h.span([h.Class('truncate font-medium')], [song.title]),
-                  h.span([h.Class('label shrink-0')], [`${song.takeCount} takes`]),
-                ],
-              ),
-            ]),
+            h.keyed('li')(
+              song.songId,
+              [],
+              [
+                h.button(
+                  [
+                    h.Type('button'),
+                    h.Class(
+                      'flex w-full items-center justify-between gap-3 px-1 py-3 text-left hover:text-signal',
+                    ),
+                    h.OnClick(
+                      Message.SelectedSong({
+                        songId: song.songId,
+                        title: song.title,
+                      }),
+                    ),
+                  ],
+                  [
+                    h.span([h.Class('truncate font-medium')], [song.title]),
+                    h.span(
+                      [h.Class('label shrink-0')],
+                      [`${song.takeCount} takes`],
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
     })
@@ -1023,7 +1078,11 @@ const songPickerView = (
       ]),
       asyncView(model.songs, listView, h),
       h.button(
-        [h.Type('button'), h.Class('key self-start'), h.OnClick(Message.ClickedBack())],
+        [
+          h.Type('button'),
+          h.Class('key self-start'),
+          h.OnClick(Message.ClickedBack()),
+        ],
         ['← Back'],
       ),
     ],
@@ -1042,7 +1101,10 @@ const capturedView = (
       h.div(
         [h.Class('flex items-baseline justify-between')],
         [
-          h.p([h.Class('label')], [`Take captured · ${formatDuration(take.durationMs)}`]),
+          h.p(
+            [h.Class('label')],
+            [`Take captured · ${formatDuration(take.durationMs)}`],
+          ),
           h.button(
             [
               h.Type('button'),
@@ -1078,9 +1140,15 @@ const capturedView = (
           ),
         NamingSong: ({ title }) =>
           h.form(
-            [h.Class('flex flex-col gap-3'), h.OnSubmit(Message.SubmittedNewSong())],
             [
-              h.label([h.Class('label'), h.For('new-song-title')], ['Song title']),
+              h.Class('flex flex-col gap-3'),
+              h.OnSubmit(Message.SubmittedNewSong()),
+            ],
+            [
+              h.label(
+                [h.Class('label'), h.For('new-song-title')],
+                ['Song title'],
+              ),
               h.input([
                 h.Id('new-song-title'),
                 h.Class('field'),
@@ -1092,10 +1160,17 @@ const capturedView = (
                 [h.Class('flex gap-3')],
                 [
                   h.button(
-                    [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedBack())],
+                    [
+                      h.Type('button'),
+                      h.Class('key'),
+                      h.OnClick(Message.ClickedBack()),
+                    ],
                     ['← Back'],
                   ),
-                  h.button([h.Type('submit'), h.Class('key key-signal flex-1')], ['Save song']),
+                  h.button(
+                    [h.Type('submit'), h.Class('key key-signal flex-1')],
+                    ['Save song'],
+                  ),
                 ],
               ),
             ],
@@ -1113,7 +1188,11 @@ const capturedView = (
                 [h.Class('flex gap-3')],
                 [
                   h.button(
-                    [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedAddToSong())],
+                    [
+                      h.Type('button'),
+                      h.Class('key'),
+                      h.OnClick(Message.ClickedAddToSong()),
+                    ],
                     ['Change'],
                   ),
                   h.button(
@@ -1151,7 +1230,11 @@ const capturedView = (
                 [h.Class('flex gap-3')],
                 [
                   h.button(
-                    [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedBack())],
+                    [
+                      h.Type('button'),
+                      h.Class('key'),
+                      h.OnClick(Message.ClickedBack()),
+                    ],
                     ['← Back'],
                   ),
                   h.button(
@@ -1183,24 +1266,33 @@ const stashedView = (model: Model, h: HtmlBuilder<Message>): Html => {
   return h.section(
     [h.Class('panel flex flex-col gap-2 p-4')],
     [
-      h.h2([h.Class('label text-signal')], [`${unsaved.length} unsaved on this device`]),
+      h.h2(
+        [h.Class('label text-signal')],
+        [`${unsaved.length} unsaved on this device`],
+      ),
       h.ul(
         [h.Class('divide-y divide-alu-dark')],
         Array.map(unsaved, take =>
-          h.keyed('li')(take.id, [h.Class('flex items-center justify-between gap-3 py-2')], [
-            h.span(
-              [h.Class('text-sm')],
-              [`${defaultIdeaTitle(take.capturedAt)} · ${formatDuration(take.durationMs)}`],
-            ),
-            h.button(
-              [
-                h.Type('button'),
-                h.Class('key'),
-                h.OnClick(Message.ClickedRecoverStashed({ id: take.id })),
-              ],
-              ['Save'],
-            ),
-          ]),
+          h.keyed('li')(
+            take.id,
+            [h.Class('flex items-center justify-between gap-3 py-2')],
+            [
+              h.span(
+                [h.Class('text-sm')],
+                [
+                  `${defaultIdeaTitle(take.capturedAt)} · ${formatDuration(take.durationMs)}`,
+                ],
+              ),
+              h.button(
+                [
+                  h.Type('button'),
+                  h.Class('key'),
+                  h.OnClick(Message.ClickedRecoverStashed({ id: take.id })),
+                ],
+                ['Save'],
+              ),
+            ],
+          ),
         ),
       ),
     ],
@@ -1209,42 +1301,51 @@ const stashedView = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const noticeView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const blockedReason =
-    model.deck._tag === 'MicBlocked' ? Option.some(model.deck.reason) : Option.none()
-  return Option.match(Option.orElse(blockedReason, () => model.maybeNotice), {
-    onNone: () => h.empty,
-    onSome: notice =>
-      h.div(
-        [
-          h.Role('alert'),
-          h.Class('flex items-start justify-between gap-3 rounded-lg border border-signal/40 bg-signal/10 px-3 py-2 text-sm'),
-        ],
-        [
-          h.span([], [notice]),
-          h.button(
-            [
-              h.Type('button'),
-              h.Class('label hover:text-signal'),
-              h.OnClick(
-                model.deck._tag === 'MicBlocked'
-                  ? Message.ClickedDiscard()
-                  : Message.ClickedDismissNotice(),
-              ),
-            ],
-            ['OK'],
-          ),
-        ],
-      ),
-  })
+    model.deck._tag === 'MicBlocked'
+      ? Option.some(model.deck.reason)
+      : Option.none()
+  return Option.match(
+    Option.orElse(blockedReason, () => model.maybeNotice),
+    {
+      onNone: () => h.empty,
+      onSome: notice =>
+        h.div(
+          [
+            h.Role('alert'),
+            h.Class(
+              'flex items-start justify-between gap-3 rounded-lg border border-signal/40 bg-signal/10 px-3 py-2 text-sm',
+            ),
+          ],
+          [
+            h.span([], [notice]),
+            h.button(
+              [
+                h.Type('button'),
+                h.Class('label hover:text-signal'),
+                h.OnClick(
+                  model.deck._tag === 'MicBlocked'
+                    ? Message.ClickedDiscard()
+                    : Message.ClickedDismissNotice(),
+                ),
+              ],
+              ['OK'],
+            ),
+          ],
+        ),
+    },
+  )
 }
 
-export const view = Submodel.defineView<Model, Message>(
-  (model, h): Html =>
+export const view = Submodel.defineView<Model, Message>((model, h): Html =>
   h.div(
     [h.Class('mx-auto flex w-full max-w-xl flex-col gap-4')],
     [
       noticeView(model, h),
       h.section(
-        [h.Class('panel flex flex-col gap-2 p-4 sm:p-5'), h.AriaLabel('Recorder')],
+        [
+          h.Class('panel flex flex-col gap-2 p-4 sm:p-5'),
+          h.AriaLabel('Recorder'),
+        ],
         [
           h.div(
             [h.Class('flex items-center justify-between pb-2')],
@@ -1270,5 +1371,5 @@ export const view = Submodel.defineView<Model, Message>(
       ),
       stashedView(model, h),
     ],
-  )
+  ),
 )

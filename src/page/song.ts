@@ -144,7 +144,9 @@ const LoadSong = Command.define('LoadSong', {
     withApi(client => client.studio.song({ params: { songId } })).pipe(
       Effect.map(detail => Message.SucceededLoadSong({ detail })),
       Effect.catch(error =>
-        Effect.succeed(Message.FailedLoadSong({ reason: describeFailure(error) })),
+        Effect.succeed(
+          Message.FailedLoadSong({ reason: describeFailure(error) }),
+        ),
       ),
     ),
 })
@@ -232,9 +234,13 @@ const UploadFile = Command.define('UploadFile', {
           target: { _tag: 'ExistingSong', songId },
         }),
       ),
-      Effect.map(({ song, take }) => Message.SucceededUploadFile({ song, take })),
+      Effect.map(({ song, take }) =>
+        Message.SucceededUploadFile({ song, take }),
+      ),
       Effect.catch(error =>
-        Effect.succeed(Message.FailedUploadFile({ reason: describeFailure(error) })),
+        Effect.succeed(
+          Message.FailedUploadFile({ reason: describeFailure(error) }),
+        ),
       ),
     ),
 })
@@ -248,7 +254,9 @@ const SaveLyrics = Command.define('SaveLyrics', {
     ).pipe(
       Effect.map(version => Message.SucceededSaveLyrics({ version })),
       Effect.catch(error =>
-        Effect.succeed(Message.FailedSaveLyrics({ reason: describeFailure(error) })),
+        Effect.succeed(
+          Message.FailedSaveLyrics({ reason: describeFailure(error) }),
+        ),
       ),
     ),
 })
@@ -274,7 +282,11 @@ export const init = (songId: SongId): Update.Return<Model, Message> => ({
 
 // UPDATE
 
-export type UpdateReturn = Update.ReturnWithOutMessage<Model, Message, OutMessage>
+export type UpdateReturn = Update.ReturnWithOutMessage<
+  Model,
+  Message,
+  OutMessage
+>
 
 const latestLyrics = (detail: SongDetail): string =>
   Option.match(Array.head(detail.lyricVersions), {
@@ -308,7 +320,10 @@ const songChange = (model: Model, changes: SongChanges): UpdateReturn => ({
 const queueOf = (detail: SongDetail): ReadonlyArray<Track> =>
   Array.map(detail.takes, take => takeTrack(detail.song, take))
 
-const playFrom = (model: Model, maybeTakeId: Option.Option<TakeId>): UpdateReturn =>
+const playFrom = (
+  model: Model,
+  maybeTakeId: Option.Option<TakeId>,
+): UpdateReturn =>
   Option.match(AsyncData.getData(model.detail), {
     onNone: () => ({ model }),
     onSome: detail => {
@@ -331,7 +346,10 @@ const playFrom = (model: Model, maybeTakeId: Option.Option<TakeId>): UpdateRetur
 const viewedVersion = (model: Model): Option.Option<LyricVersion> =>
   Option.flatMap(model.maybeViewedVersionId, versionId =>
     Option.flatMap(AsyncData.getData(model.detail), detail =>
-      Array.findFirst(detail.lyricVersions, version => version.id === versionId),
+      Array.findFirst(
+        detail.lyricVersions,
+        version => version.id === versionId,
+      ),
     ),
   )
 
@@ -359,7 +377,8 @@ export const update = (model: Model, message: Message) =>
         onNone: () => ({ model }),
         onSome: detail => ({
           model: modifyFields(model, {
-            titleEditor: () => TitleEditor.Editing({ draft: detail.song.title }),
+            titleEditor: () =>
+              TitleEditor.Editing({ draft: detail.song.title }),
           }),
         }),
       }),
@@ -375,8 +394,12 @@ export const update = (model: Model, message: Message) =>
         return { model }
       }
       const title = String.trim(model.titleEditor.draft)
-      const closed = modifyFields(model, { titleEditor: () => TitleEditor.Closed() })
-      return String.isEmpty(title) ? { model: closed } : songChange(closed, { title })
+      const closed = modifyFields(model, {
+        titleEditor: () => TitleEditor.Closed(),
+      })
+      return String.isEmpty(title)
+        ? { model: closed }
+        : songChange(closed, { title })
     },
 
     ClickedCancelRename: () => ({
@@ -414,7 +437,9 @@ export const update = (model: Model, message: Message) =>
         return { model }
       }
       return {
-        model: modifyFields(model, { albumCreator: () => AlbumCreator.Closed() }),
+        model: modifyFields(model, {
+          albumCreator: () => AlbumCreator.Closed(),
+        }),
         commands: [CreateAlbumForSong({ songId: model.songId, title })],
       }
     },
@@ -451,7 +476,10 @@ export const update = (model: Model, message: Message) =>
       })
       return PendingDelete.match<UpdateReturn>(model.pendingDelete, {
         None: () => ({ model }),
-        Take: ({ takeId }) => ({ model: cleared, commands: [DeleteTake({ takeId })] }),
+        Take: ({ takeId }) => ({
+          model: cleared,
+          commands: [DeleteTake({ takeId })],
+        }),
         Song: () => ({
           model: cleared,
           commands: [DeleteSong({ songId: model.songId })],
@@ -485,8 +513,12 @@ export const update = (model: Model, message: Message) =>
       model.lyricsSave._tag === 'Saving'
         ? { model }
         : {
-            model: modifyFields(model, { lyricsSave: () => LyricsSave.Saving() }),
-            commands: [SaveLyrics({ songId: model.songId, body: model.lyricsDraft })],
+            model: modifyFields(model, {
+              lyricsSave: () => LyricsSave.Saving(),
+            }),
+            commands: [
+              SaveLyrics({ songId: model.songId, body: model.lyricsDraft }),
+            ],
           },
 
     SelectedLyricVersion: ({ versionId }) => ({
@@ -566,7 +598,9 @@ export const update = (model: Model, message: Message) =>
     }),
 
     FailedSaveLyrics: ({ reason }) => ({
-      model: modifyFields(model, { lyricsSave: () => LyricsSave.Failed({ reason }) }),
+      model: modifyFields(model, {
+        lyricsSave: () => LyricsSave.Failed({ reason }),
+      }),
     }),
 
     FailedAction: ({ reason }) => ({ model: withError(model, reason) }),
@@ -589,11 +623,19 @@ const titleView = (model: Model, song: Song, h: HtmlBuilder<Message>): Html =>
         [h.Class('flex min-w-0 items-baseline gap-3')],
         [
           h.h1(
-            [h.Class('truncate text-3xl font-medium tracking-tight sm:text-4xl')],
+            [
+              h.Class(
+                'truncate text-3xl font-medium tracking-tight sm:text-4xl',
+              ),
+            ],
             [song.title],
           ),
           h.button(
-            [h.Type('button'), h.Class('label hover:text-signal'), h.OnClick(Message.ClickedRename())],
+            [
+              h.Type('button'),
+              h.Class('label hover:text-signal'),
+              h.OnClick(Message.ClickedRename()),
+            ],
             ['Rename'],
           ),
         ],
@@ -610,7 +652,11 @@ const titleView = (model: Model, song: Song, h: HtmlBuilder<Message>): Html =>
           ]),
           h.button([h.Type('submit'), h.Class('key key-signal')], ['Save']),
           h.button(
-            [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedCancelRename())],
+            [
+              h.Type('button'),
+              h.Class('key'),
+              h.OnClick(Message.ClickedCancelRename()),
+            ],
             ['Cancel'],
           ),
         ],
@@ -623,14 +669,20 @@ const releaseView = (song: Song, h: HtmlBuilder<Message>): Html =>
     [
       h.p([h.Class('label')], ['Release']),
       h.div(
-        [h.Class('flex gap-1.5'), h.Role('radiogroup'), h.AriaLabel('Release status')],
+        [
+          h.Class('flex gap-1.5'),
+          h.Role('radiogroup'),
+          h.AriaLabel('Release status'),
+        ],
         Array.map(releaseStatuses, status =>
           h.button(
             [
               h.Type('button'),
               h.Role('radio'),
               h.AriaChecked(song.status === status),
-              h.Class(`key flex-1 ${song.status === status ? (status === 'Released' ? 'key-signal' : 'key-ink') : ''}`),
+              h.Class(
+                `key flex-1 ${song.status === status ? (status === 'Released' ? 'key-signal' : 'key-ink') : ''}`,
+              ),
               h.OnClick(Message.SelectedStatus({ status })),
             ],
             [releaseStatusLabel(status)],
@@ -660,14 +712,19 @@ const albumView = (
             ],
             [
               h.option(
-                [h.Value(''), h.Selected(Option.isNone(detail.song.maybeAlbumId))],
+                [
+                  h.Value(''),
+                  h.Selected(Option.isNone(detail.song.maybeAlbumId)),
+                ],
                 ['No album (single)'],
               ),
               ...Array.map(detail.albums, album =>
                 h.option(
                   [
                     h.Value(album.id),
-                    h.Selected(Option.contains(detail.song.maybeAlbumId, album.id)),
+                    h.Selected(
+                      Option.contains(detail.song.maybeAlbumId, album.id),
+                    ),
                   ],
                   [album.title],
                 ),
@@ -686,9 +743,16 @@ const albumView = (
                 h.Value(title),
                 h.OnInput(value => Message.ChangedNewAlbumTitle({ value })),
               ]),
-              h.button([h.Type('submit'), h.Class('key key-signal')], ['Create']),
               h.button(
-                [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedCancelNewAlbum())],
+                [h.Type('submit'), h.Class('key key-signal')],
+                ['Create'],
+              ),
+              h.button(
+                [
+                  h.Type('button'),
+                  h.Class('key'),
+                  h.OnClick(Message.ClickedCancelNewAlbum()),
+                ],
                 ['✕'],
               ),
             ],
@@ -702,23 +766,30 @@ const albumView = (
     ],
   )
 
-const confirmView = (
-  prompt: string,
-  h: HtmlBuilder<Message>,
-): Html =>
+const confirmView = (prompt: string, h: HtmlBuilder<Message>): Html =>
   h.div(
     [
       h.Role('alertdialog'),
-      h.Class('flex flex-wrap items-center gap-3 rounded-lg border border-signal/40 bg-signal/10 px-3 py-2'),
+      h.Class(
+        'flex flex-wrap items-center gap-3 rounded-lg border border-signal/40 bg-signal/10 px-3 py-2',
+      ),
     ],
     [
       h.p([h.Class('flex-1 text-sm')], [prompt]),
       h.button(
-        [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedCancelDelete())],
+        [
+          h.Type('button'),
+          h.Class('key'),
+          h.OnClick(Message.ClickedCancelDelete()),
+        ],
         ['Keep'],
       ),
       h.button(
-        [h.Type('button'), h.Class('key key-signal'), h.OnClick(Message.ClickedConfirmDelete())],
+        [
+          h.Type('button'),
+          h.Class('key key-signal'),
+          h.OnClick(Message.ClickedConfirmDelete()),
+        ],
         ['Delete'],
       ),
     ],
@@ -732,72 +803,86 @@ const takeView = (
 ): Html => {
   const isPrimary = Option.contains(song.maybePrimaryTakeId, take.id)
   const isPendingDelete =
-    model.pendingDelete._tag === 'Take' && model.pendingDelete.takeId === take.id
-  return h.keyed('li')(take.id, [h.Class('flex flex-col gap-2 py-3')], [
-    h.div(
-      [h.Class('flex flex-wrap items-center gap-3')],
-      [
-        h.button(
-          [
-            h.Type('button'),
-            h.Class(`key size-11 shrink-0 px-0 ${isPrimary ? 'key-signal' : ''}`),
-            h.AriaLabel(`Play ${formatTakeNumber(take.number)}`),
-            h.OnClick(Message.ClickedPlayTake({ takeId: take.id })),
-          ],
-          ['▶'],
-        ),
-        h.div(
-          [h.Class('flex min-w-0 flex-col')],
-          [
-            h.span(
-              [h.Class('font-mono text-sm tracking-widest')],
-              [formatTakeNumber(take.number)],
+    model.pendingDelete._tag === 'Take' &&
+    model.pendingDelete.takeId === take.id
+  return h.keyed('li')(
+    take.id,
+    [h.Class('flex flex-col gap-2 py-3')],
+    [
+      h.div(
+        [h.Class('flex flex-wrap items-center gap-3')],
+        [
+          h.button(
+            [
+              h.Type('button'),
+              h.Class(
+                `key size-11 shrink-0 px-0 ${isPrimary ? 'key-signal' : ''}`,
+              ),
+              h.AriaLabel(`Play ${formatTakeNumber(take.number)}`),
+              h.OnClick(Message.ClickedPlayTake({ takeId: take.id })),
+            ],
+            ['▶'],
+          ),
+          h.div(
+            [h.Class('flex min-w-0 flex-col')],
+            [
+              h.span(
+                [h.Class('font-mono text-sm tracking-widest')],
+                [formatTakeNumber(take.number)],
+              ),
+              h.span(
+                [h.Class('label')],
+                [
+                  `${formatDateTime(take.createdAt)} · ${take.source === 'Recording' ? 'Recorded' : 'Uploaded'} · ${Option.match(take.maybeDurationMs, { onNone: () => '--:--', onSome: formatDuration })}`,
+                ],
+              ),
+            ],
+          ),
+          h.input([
+            h.Class('field max-w-56 flex-1 py-1.5 text-sm'),
+            h.Placeholder('Label (e.g. acoustic, demo)'),
+            h.AriaLabel(`Label for ${formatTakeNumber(take.number)}`),
+            h.Value(Option.getOrElse(take.maybeLabel, () => '')),
+            h.OnChange(value =>
+              Message.ChangedTakeLabel({ takeId: take.id, value }),
             ),
-            h.span(
-              [h.Class('label')],
-              [
-                `${formatDateTime(take.createdAt)} · ${take.source === 'Recording' ? 'Recorded' : 'Uploaded'} · ${Option.match(take.maybeDurationMs, { onNone: () => '--:--', onSome: formatDuration })}`,
-              ],
-            ),
-          ],
-        ),
-        h.input([
-          h.Class('field max-w-56 flex-1 py-1.5 text-sm'),
-          h.Placeholder('Label (e.g. acoustic, demo)'),
-          h.AriaLabel(`Label for ${formatTakeNumber(take.number)}`),
-          h.Value(Option.getOrElse(take.maybeLabel, () => '')),
-          h.OnChange(value => Message.ChangedTakeLabel({ takeId: take.id, value })),
-        ]),
-        h.div(
-          [h.Class('ml-auto flex gap-2')],
-          [
-            isPrimary
-              ? h.span([h.Class('chip text-signal')], ['★ Primary'])
-              : h.button(
-                  [
-                    h.Type('button'),
-                    h.Class('key px-3'),
-                    h.OnClick(Message.ClickedMakePrimary({ takeId: take.id })),
-                  ],
-                  ['☆ Make primary'],
-                ),
-            h.button(
-              [
-                h.Type('button'),
-                h.Class('key size-11 px-0'),
-                h.AriaLabel(`Delete ${formatTakeNumber(take.number)}`),
-                h.OnClick(Message.ClickedDeleteTake({ takeId: take.id })),
-              ],
-              ['🗑'],
-            ),
-          ],
-        ),
-      ],
-    ),
-    isPendingDelete
-      ? confirmView(`Delete ${formatTakeNumber(take.number)}? The audio is removed for good.`, h)
-      : h.empty,
-  ])
+          ]),
+          h.div(
+            [h.Class('ml-auto flex gap-2')],
+            [
+              isPrimary
+                ? h.span([h.Class('chip text-signal')], ['★ Primary'])
+                : h.button(
+                    [
+                      h.Type('button'),
+                      h.Class('key px-3'),
+                      h.OnClick(
+                        Message.ClickedMakePrimary({ takeId: take.id }),
+                      ),
+                    ],
+                    ['☆ Make primary'],
+                  ),
+              h.button(
+                [
+                  h.Type('button'),
+                  h.Class('key size-11 px-0'),
+                  h.AriaLabel(`Delete ${formatTakeNumber(take.number)}`),
+                  h.OnClick(Message.ClickedDeleteTake({ takeId: take.id })),
+                ],
+                ['🗑'],
+              ),
+            ],
+          ),
+        ],
+      ),
+      isPendingDelete
+        ? confirmView(
+            `Delete ${formatTakeNumber(take.number)}? The audio is removed for good.`,
+            h,
+          )
+        : h.empty,
+    ],
+  )
 }
 
 const uploadView = (model: Model, h: HtmlBuilder<Message>): Html =>
@@ -826,21 +911,31 @@ const uploadView = (model: Model, h: HtmlBuilder<Message>): Html =>
       Upload.match(model.upload, {
         Idle: () => h.empty,
         Uploading: ({ fileName }) =>
-          h.span([h.Class('label'), h.AriaLive('polite')], [`Uploading ${fileName}…`]),
+          h.span(
+            [h.Class('label'), h.AriaLive('polite')],
+            [`Uploading ${fileName}…`],
+          ),
         Failed: ({ reason }) =>
           h.span([h.Role('alert'), h.Class('text-sm text-signal')], [reason]),
       }),
     ],
   )
 
-const takesView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): Html =>
+const takesView = (
+  model: Model,
+  detail: SongDetail,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.div(
     [h.Class('flex flex-col gap-4')],
     [
       uploadView(model, h),
       Array.match(detail.takes, {
         onEmpty: () =>
-          h.p([h.Class('label py-8 text-center')], ['No takes yet — record one']),
+          h.p(
+            [h.Class('label py-8 text-center')],
+            ['No takes yet — record one'],
+          ),
         onNonEmpty: takes =>
           h.ol(
             [h.Class('divide-y divide-alu-dark')],
@@ -859,15 +954,13 @@ const lyricsEditorView = (
   return h.div(
     [h.Class('flex flex-col gap-3')],
     [
-      h.textarea(
-        [
-          h.Class('field min-h-80 font-mono text-[15px] leading-7'),
-          h.AriaLabel('Lyrics'),
-          h.Placeholder('Verse 1…'),
-          h.Value(model.lyricsDraft),
-          h.OnInput(value => Message.ChangedLyrics({ value })),
-        ],
-      ),
+      h.textarea([
+        h.Class('field min-h-80 font-mono text-[15px] leading-7'),
+        h.AriaLabel('Lyrics'),
+        h.Placeholder('Verse 1…'),
+        h.Value(model.lyricsDraft),
+        h.OnInput(value => Message.ChangedLyrics({ value })),
+      ]),
       h.div(
         [h.Class('flex flex-wrap items-center gap-3')],
         [
@@ -880,15 +973,15 @@ const lyricsEditorView = (
             ],
             [model.lyricsSave._tag === 'Saving' ? 'Saving…' : 'Save version'],
           ),
-          h.span(
-            [h.Class('label')],
-            [isDirty ? 'Unsaved changes' : 'Saved'],
-          ),
+          h.span([h.Class('label')], [isDirty ? 'Unsaved changes' : 'Saved']),
           LyricsSave.match(model.lyricsSave, {
             Idle: () => h.empty,
             Saving: () => h.empty,
             Failed: ({ reason }) =>
-              h.span([h.Role('alert'), h.Class('text-sm text-signal')], [reason]),
+              h.span(
+                [h.Role('alert'), h.Class('text-sm text-signal')],
+                [reason],
+              ),
           }),
         ],
       ),
@@ -903,13 +996,24 @@ const versionView = (version: LyricVersion, h: HtmlBuilder<Message>): Html =>
       h.div(
         [h.Class('flex flex-wrap items-center gap-3')],
         [
-          h.p([h.Class('label')], [`Version from ${formatDateTime(version.createdAt)}`]),
+          h.p(
+            [h.Class('label')],
+            [`Version from ${formatDateTime(version.createdAt)}`],
+          ),
           h.button(
-            [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedBackToDraft())],
+            [
+              h.Type('button'),
+              h.Class('key'),
+              h.OnClick(Message.ClickedBackToDraft()),
+            ],
             ['← Back to draft'],
           ),
           h.button(
-            [h.Type('button'), h.Class('key key-ink'), h.OnClick(Message.ClickedRestoreVersion())],
+            [
+              h.Type('button'),
+              h.Class('key key-ink'),
+              h.OnClick(Message.ClickedRestoreVersion()),
+            ],
             ['Restore into draft'],
           ),
         ],
@@ -921,39 +1025,57 @@ const versionView = (version: LyricVersion, h: HtmlBuilder<Message>): Html =>
     ],
   )
 
-const historyView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): Html =>
+const historyView = (
+  model: Model,
+  detail: SongDetail,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.aside(
     [h.Class('flex flex-col gap-2')],
     [
       h.p([h.Class('label')], ['History']),
       Array.match(detail.lyricVersions, {
-        onEmpty: () => h.p([h.Class('text-sm text-ink-soft')], ['No saved versions yet.']),
+        onEmpty: () =>
+          h.p([h.Class('text-sm text-ink-soft')], ['No saved versions yet.']),
         onNonEmpty: versions =>
           h.ol(
             [h.Class('flex max-h-96 flex-col gap-1 overflow-y-auto')],
             Array.map(versions, (version, index) =>
-              h.keyed('li')(version.id, [], [
-                h.button(
-                  [
-                    h.Type('button'),
-                    h.Class(
-                      `w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-alu ${Option.contains(model.maybeViewedVersionId, version.id) ? 'bg-ink text-lcd-ink hover:bg-ink' : ''}`,
-                    ),
-                    h.OnClick(Message.SelectedLyricVersion({ versionId: version.id })),
-                  ],
-                  [
-                    h.span([h.Class('font-mono text-xs')], [`v${versions.length - index}`]),
-                    ` · ${formatDateTime(version.createdAt)}`,
-                  ],
-                ),
-              ]),
+              h.keyed('li')(
+                version.id,
+                [],
+                [
+                  h.button(
+                    [
+                      h.Type('button'),
+                      h.Class(
+                        `w-full rounded-md px-2 py-1.5 text-left text-sm hover:bg-alu ${Option.contains(model.maybeViewedVersionId, version.id) ? 'bg-ink text-lcd-ink hover:bg-ink' : ''}`,
+                      ),
+                      h.OnClick(
+                        Message.SelectedLyricVersion({ versionId: version.id }),
+                      ),
+                    ],
+                    [
+                      h.span(
+                        [h.Class('font-mono text-xs')],
+                        [`v${versions.length - index}`],
+                      ),
+                      ` · ${formatDateTime(version.createdAt)}`,
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
       }),
     ],
   )
 
-const lyricsView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): Html =>
+const lyricsView = (
+  model: Model,
+  detail: SongDetail,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.div(
     [h.Class('grid gap-6 md:grid-cols-[1fr_14rem]')],
     [
@@ -989,26 +1111,39 @@ const errorView = (model: Model, h: HtmlBuilder<Message>): Html =>
       h.div(
         [
           h.Role('alert'),
-          h.Class('flex items-center justify-between gap-3 rounded-lg border border-signal/40 bg-signal/10 px-3 py-2 text-sm'),
+          h.Class(
+            'flex items-center justify-between gap-3 rounded-lg border border-signal/40 bg-signal/10 px-3 py-2 text-sm',
+          ),
         ],
         [
           h.span([], [reason]),
           h.button(
-            [h.Type('button'), h.Class('label'), h.OnClick(Message.ClickedDismissError())],
+            [
+              h.Type('button'),
+              h.Class('label'),
+              h.OnClick(Message.ClickedDismissError()),
+            ],
             ['OK'],
           ),
         ],
       ),
   })
 
-const detailView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): Html =>
+const detailView = (
+  model: Model,
+  detail: SongDetail,
+  h: HtmlBuilder<Message>,
+): Html =>
   h.div(
     [h.Class('flex flex-col gap-6')],
     [
       h.header(
         [h.Class('flex flex-col gap-1')],
         [
-          h.a([h.Href(libraryRouter()), h.Class('label hover:text-signal')], ['← Songs']),
+          h.a(
+            [h.Href(libraryRouter()), h.Class('label hover:text-signal')],
+            ['← Songs'],
+          ),
           titleView(model, detail.song, h),
           h.p(
             [h.Class('label')],
@@ -1030,9 +1165,14 @@ const detailView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): 
             [h.Class('flex flex-wrap items-center justify-between gap-3')],
             [
               tabsView(model, h),
-              model.tab === 'Takes' && Array.isReadonlyArrayNonEmpty(detail.takes)
+              model.tab === 'Takes' &&
+              Array.isReadonlyArrayNonEmpty(detail.takes)
                 ? h.button(
-                    [h.Type('button'), h.Class('key'), h.OnClick(Message.ClickedPlayAll())],
+                    [
+                      h.Type('button'),
+                      h.Class('key'),
+                      h.OnClick(Message.ClickedPlayAll()),
+                    ],
                     ['▶ Play all takes'],
                   )
                 : h.empty,
@@ -1047,7 +1187,10 @@ const detailView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): 
         [h.Class('flex flex-col gap-3 pb-6')],
         [
           model.pendingDelete._tag === 'Song'
-            ? confirmView('Delete this song, every take and all lyric versions?', h)
+            ? confirmView(
+                'Delete this song, every take and all lyric versions?',
+                h,
+              )
             : h.button(
                 [
                   h.Type('button'),
@@ -1061,7 +1204,6 @@ const detailView = (model: Model, detail: SongDetail, h: HtmlBuilder<Message>): 
     ],
   )
 
-export const view = Submodel.defineView<Model, Message>(
-  (model, h): Html =>
-  asyncView(model.detail, detail => detailView(model, detail, h), h)
+export const view = Submodel.defineView<Model, Message>((model, h): Html =>
+  asyncView(model.detail, detail => detailView(model, detail, h), h),
 )

@@ -1,9 +1,5 @@
 import { Schema } from 'effect'
-import {
-  HttpApi,
-  HttpApiEndpoint,
-  HttpApiGroup,
-} from 'effect/http-api'
+import { HttpApi, HttpApiEndpoint, HttpApiGroup } from 'effect/http-api'
 
 import {
   Album,
@@ -220,4 +216,3 @@ export type UploadedTake = typeof UploadedTake.Type
 export const takeUploadPath = '/api/takes'
 export const takeAudioPath = (takeId: TakeId): string =>
   `/api/takes/${encodeURIComponent(takeId)}/audio`
-
