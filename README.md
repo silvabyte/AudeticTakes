@@ -4,11 +4,11 @@ A pocket recorder and release desk for one artist or band. Part of the Audetic s
 
 Catch a song idea the moment it arrives: open the app, press the big orange button, and stop when you're done. The take becomes a new song, or the next take of a song you already have. Back home, you shape songs (takes, lyrics with full history, albums) and decide what the public hears:
 
-| Release status | In your studio | On your public page |
-| --- | --- | --- |
-| **Private** | Everything | Hidden |
-| **Teaser** (shadow release) | Everything | Listed, greyed out, marked *Soon* |
-| **Released** | Everything | Playable (the primary take) |
+| Release status              | In your studio | On your public page               |
+| --------------------------- | -------------- | --------------------------------- |
+| **Private**                 | Everything     | Hidden                            |
+| **Teaser** (shadow release) | Everything     | Listed, greyed out, marked _Soon_ |
+| **Released**                | Everything     | Playable (the primary take)       |
 
 Fans can sign up from the public page. You see who they are, including their mailing address for swag, under **Setup**.
 
@@ -19,18 +19,18 @@ Each deployment belongs to one artist. There are no shared tenants: you deploy y
 You need a GitHub account and a Cloudflare account. Cloudflare's free plan covers small catalogs. There is nothing to install.
 
 1. **Fork** this repository on GitHub, then open the **Actions** tab of your fork and enable workflows.
-2. **Create a Cloudflare API token.** In the Cloudflare dashboard, open *My Profile → API Tokens*, create a token from the **Edit Cloudflare Workers** template, and add **D1: Edit** to it. Copy your **Account ID** from the dashboard's home page.
-3. **Add your settings** in your fork under *Settings → Secrets and variables → Actions*:
+2. **Create a Cloudflare API token.** In the Cloudflare dashboard, open _My Profile → API Tokens_, create a token from the **Edit Cloudflare Workers** template, and add **D1: Edit** to it. Copy your **Account ID** from the dashboard's home page.
+3. **Add your settings** in your fork under _Settings → Secrets and variables → Actions_:
 
-   | Kind | Name | Value |
-   | --- | --- | --- |
-   | Secret | `CLOUDFLARE_API_TOKEN` | the token from step 2 |
-   | Secret | `CLOUDFLARE_ACCOUNT_ID` | your account ID |
-   | Secret | `ARTIST_USERNAME` | the username you'll sign in with |
-   | Secret | `ARTIST_PASSWORD` | a long password |
-   | Variable | `ARTIST_NAME` | your artist or band name (optional) |
+   | Kind     | Name                    | Value                               |
+   | -------- | ----------------------- | ----------------------------------- |
+   | Secret   | `CLOUDFLARE_API_TOKEN`  | the token from step 2               |
+   | Secret   | `CLOUDFLARE_ACCOUNT_ID` | your account ID                     |
+   | Secret   | `ARTIST_USERNAME`       | the username you'll sign in with    |
+   | Secret   | `ARTIST_PASSWORD`       | a long password                     |
+   | Variable | `ARTIST_NAME`           | your artist or band name (optional) |
 
-4. Under *Settings → Actions → General*, turn on **Allow GitHub Actions to create and approve pull requests**. This lets updates arrive as pull requests.
+4. Under _Settings → Actions → General_, turn on **Allow GitHub Actions to create and approve pull requests**. This lets updates arrive as pull requests.
 5. **Deploy:** on the Actions tab, open **Deploy** and click **Run workflow**. When it finishes, the log shows your app's URL.
 
 Open the URL, go to `/signin`, and sign in. Change your name and tagline under **Setup**. On your phone, add the app to the home screen: it opens straight to the recorder.
@@ -44,6 +44,7 @@ Colors and fonts live in [`artist/`](artist/README.md). Updates never touch that
 Every Monday your fork checks for a new Audetic Takes release. When there is one, it opens a pull request named **Update Audetic Takes to vX.Y.Z**. The pull request lists what changed and keeps your `artist/` files as they are. **Merge it, and the Deploy workflow ships the update.** Your songs, takes and fans carry over: database changes apply themselves during the deploy. You can also check for a release right away from **Sync upstream** on the Actions tab.
 
 Sometimes the update arrives as an issue instead of a pull request:
+
 - **The update changes the GitHub workflows themselves.** GitHub doesn't let the automatic updater push those changes. Click **Sync fork → Update branch** on your fork's page instead. To get these updates as pull requests in future, add a fine-grained personal access token as the secret `AUDETIC_SYNC_TOKEN`, with **Contents**, **Pull requests** and **Workflows** set to read and write.
 - **You changed a file outside `artist/` that the update also changed.** The issue names the files. Resolve the conflict with **Sync fork**, or ask for help.
 
@@ -107,3 +108,7 @@ Releasing: add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`, commit it,
 - Support: Stripe tips and memberships (one-time, monthly, annual)
 - Waveforms, trimming and take comparison
 - Background sync of stashed takes
+
+## License
+
+[MIT](LICENSE). Fork it, deploy it, make it yours.
