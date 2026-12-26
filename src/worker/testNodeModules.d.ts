@@ -1,5 +1,5 @@
 // NOTE: The Worker type-checks against Cloudflare's runtime types, not Node's.
-// Tests run in Node, and audioRepair.test.ts uses these two modules to run the
+// Tests run in Node, and testWorker.ts uses these two modules to run the
 // real handler on an in-memory D1. Only what it uses is declared; Worker code
 // must not import them.
 
