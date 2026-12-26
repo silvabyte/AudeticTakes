@@ -1,0 +1,25 @@
+{
+  "name": "@audetic/open-doors",
+  "version": "0.1.0",
+  "description": "The public Open Doors contract between Audetic Takes sites and the apps that read them, such as Audetic Tapes: manifest, catalog, feed and link schemas, with fixtures.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/silvabyte/AudeticTakes.git",
+    "directory": "packages/open-doors"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures.ts",
+    "./fixtures/*": "./fixtures/*"
+  },
+  "files": [
+    "src",
+    "fixtures",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "effect": "^4.2.1"
+  }
+}

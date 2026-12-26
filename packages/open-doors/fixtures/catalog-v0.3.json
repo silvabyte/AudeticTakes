@@ -1,0 +1,14 @@
+{
+  "profile": { "name": "The Wrens", "tagline": "" },
+  "albums": [],
+  "singles": [
+    {
+      "_tag": "Playable",
+      "songId": "song-3",
+      "takeId": "take-7",
+      "title": "Sea Glass Heart",
+      "maybeDurationMs": 95000
+    },
+    { "_tag": "ComingSoon", "songId": "song-4", "title": "Ebb" }
+  ]
+}
