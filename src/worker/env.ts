@@ -11,6 +11,9 @@ export interface WorkerEnv {
   readonly ARTIST_USERNAME: string
   readonly ARTIST_PASSWORD: string
   readonly ARTIST_NAME: string
+  // Where the public page's Collect links send fans. Optional: see
+  // resolveTapesUrl in ./studio.ts.
+  readonly TAPES_URL?: string
 }
 
 export class Env extends Context.Service<Env, WorkerEnv>()(

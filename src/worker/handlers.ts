@@ -11,6 +11,7 @@ import {
   signIn,
   signOut,
 } from './auth'
+import { requestOrigin } from './requestOrigin'
 import * as Studio from './studio'
 
 const SessionHandlers = HttpApiBuilder.group(AudeticApi, 'session', handlers =>
@@ -24,7 +25,9 @@ const SessionHandlers = HttpApiBuilder.group(AudeticApi, 'session', handlers =>
 )
 
 const PublicHandlers = HttpApiBuilder.group(AudeticApi, 'public', handlers =>
-  handlers.handle('catalog', () => Studio.catalog),
+  handlers.handle('catalog', () =>
+    Effect.flatMap(requestOrigin, Studio.catalog),
+  ),
 )
 
 const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>

@@ -4,7 +4,7 @@
 // get the plain page, which names nothing.
 
 import { Effect, Option, Schema, String } from 'effect'
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
 
 import { songPagePath, songPagePrefix } from '../shared/api'
 import {
@@ -14,6 +14,7 @@ import {
   findPublicTrack,
 } from '../shared/domain'
 import { Env } from './env'
+import { requestOrigin } from './requestOrigin'
 import * as Studio from './studio'
 
 export interface SongPreview {
@@ -99,15 +100,11 @@ const servePage = Effect.gen(function* () {
   const { songId } = yield* HttpRouter.schemaPathParams(
     Schema.Struct({ songId: SongId }),
   )
-  const request = yield* HttpServerRequest.HttpServerRequest
-  const origin = Option.match(HttpServerRequest.toURL(request), {
-    onNone: () => '',
-    onSome: url => url.origin,
-  })
+  const origin = yield* requestOrigin
   const shell = yield* appShell(origin)
   // NOTE: Without its preview the link still opens the song, so a catalog
   // that cannot be read leaves the page plain rather than failing it.
-  const maybePreview = yield* Studio.catalog.pipe(
+  const maybePreview = yield* Studio.catalog(origin).pipe(
     Effect.map(catalog => songPreview(catalog, songId, origin)),
     Effect.catchCause(() => Effect.succeed(Option.none<SongPreview>())),
   )

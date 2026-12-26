@@ -7,6 +7,7 @@ import { fileExtension, takeFileName } from '../shared/takeFile'
 import { isValidAudioLink } from './audioLinks'
 import { isArtist, requireArtist } from './auth'
 import { Env } from './env'
+import { publicCorsHeaders } from './openDoors'
 import { needsRepair, playableAudio, playbackMetadata } from './playableAudio'
 import { Store } from './store'
 import * as Studio from './studio'
@@ -298,21 +299,24 @@ const streamTake = Effect.gen(function* () {
 
   const linkStatus = yield* signedLinkStatus(params.takeId)
   const viewerIsArtist = linkStatus === 'Valid' || (yield* isArtist)
-  const isPublic =
-    song.status === 'Released' &&
-    Option.contains(song.maybePrimaryTakeId, take.id)
+  const isPublic = Studio.takeVisibility(song, take) === 'Public'
   if (!viewerIsArtist && !isPublic) {
     return linkStatus === 'Invalid'
       ? jsonError(403, 'This audio link is invalid or has expired.')
       : jsonError(404, 'Take not found.')
   }
 
+  // NOTE: Only audio served to the public may be read by other sites (Open
+  // Doors). A take's bytes never change once stored and repaired, so public
+  // audio is cached for a day; a song taken back to Private stops being
+  // served at once, though a listener's browser may keep its copy that long.
   const headers = new Headers({
     'content-type': take.mimeType,
     'accept-ranges': 'bytes',
     'cache-control': viewerIsArtist
       ? 'private, max-age=0'
-      : 'public, max-age=300',
+      : 'public, max-age=86400',
+    ...(viewerIsArtist ? {} : publicCorsHeaders),
   })
   if (wantsDownload(request.url)) {
     headers.set(

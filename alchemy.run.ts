@@ -40,6 +40,9 @@ export default Alchemy.Stack(
         ),
         ARTIST_USERNAME: Config.String('ARTIST_USERNAME'),
         ARTIST_PASSWORD: Config.Redacted('ARTIST_PASSWORD'),
+        // Where the public page's Collect links send fans: Mat's Audetic
+        // Tapes unless set. `off` hides them.
+        TAPES_URL: Config.String('TAPES_URL').pipe(Config.withDefault('')),
       },
       // Keep every request and error in Workers Logs, so `bun run logs` (and
       // an agent asked to "check Cloudflare for errors") can read them later.
@@ -51,9 +54,17 @@ export default Alchemy.Stack(
         issues: { enabled: true },
       },
       // NOTE: /listen/* is the public page opened on one song; the Worker adds
-      // that song's link preview tags to the app's page.
+      // that song's link preview tags to the app's page. The manifest and the
+      // feed are Open Doors that other apps read (src/worker/openDoors.ts).
       assets: {
-        runWorkerFirst: ['/api/*', '/mcp', '/llms.txt', '/listen/*'],
+        runWorkerFirst: [
+          '/api/*',
+          '/mcp',
+          '/llms.txt',
+          '/listen/*',
+          '/.well-known/audetic.json',
+          '/feed.xml',
+        ],
       },
     })
 

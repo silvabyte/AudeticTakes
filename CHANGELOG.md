@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Fans can follow you in podcast apps. Your app now has a podcast feed at `/feed.xml` with every released song. Paste your public page's address into a podcast app that lets you add a show by URL.
+- Fans can collect your music in Audetic Tapes, the new Audetic fan app. A **+ Tapes** link at the top of your public page lets fans follow you. On a song's link it saves that song. Your songs still stream from your own app, and Tapes never tells you, or anyone else, who follows you.
+- Apps such as Audetic Tapes can now read what your public page already shows: your name and tagline, your released songs and teasers, and each released song's main take. Private songs, other takes, lyrics and your fan list stay private.
+- Every song you release now remembers the day it came out. Fans see new releases first in podcast apps and in Audetic Tapes. Songs you released before this update use the day you last changed them.
+
+### Changed
+
+- Released songs now play from a fan's browser cache for up to a day, which saves your Cloudflare free-plan requests. If you make a song private again, it stops playing for new listeners right away.
+
+You don't need to change anything. To send the **+ Tapes** link to a different Tapes, or hide it, see `TAPES_URL` in the README.
+
 ## [0.3.1] - 2026-12-19
 
 ### Fixed

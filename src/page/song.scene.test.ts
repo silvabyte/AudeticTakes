@@ -35,6 +35,7 @@ const detail: SongDetail = {
     maybeAlbumId: Option.none(),
     maybeTrackNumber: Option.none(),
     maybePrimaryTakeId: Option.some(takeId),
+    maybeReleasedAt: Option.none(),
     createdAt: 1_000,
     updatedAt: 1_000,
   },

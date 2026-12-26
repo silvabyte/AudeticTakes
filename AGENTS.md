@@ -48,6 +48,14 @@ Artists run forks. Every push to `main` that passes CI is released automatically
 - **Every release gets a CHANGELOG entry written for musicians.** The update pull request shows it to them. A change with no Unreleased notes still releases, with a generic "small fixes" line.
 - Deploys use the fixed Alchemy stage `production`, so a local `bun run deploy` and the fork's Deploy workflow update the same app.
 
+## Open Doors (public contract)
+
+Other apps read each Takes site through **Open Doors**: `/.well-known/audetic.json` (manifest), `/api/catalog`, `/feed.xml`, `/listen/:songId/audio` (redirects to the primary take) and public take audio. They are served from `src/worker/openDoors.ts`. **Audetic Tapes** is the fan app that reads them. It lives in its own repository, and its Locker relay runs at `tapes.audetic.link` / `locker.audetic.link`.
+
+- The contract is `packages/open-doors` (`@audetic/open-doors`, a Bun workspace package): wire schemas, paths, Tapes link builders and JSON fixtures. Change the contract there first. **Additive only**: never rename or remove a manifest or catalog field. Add a fixture for each new shape and keep the old ones, because they stand for forks that haven't updated yet. `src/worker/openDoors.test.ts` checks what the Worker sends against the contract.
+- Who may hear a take is decided in exactly one place, `Studio.takeVisibility`. The audio route, the catalog and the CORS headers all follow it. Public responses get `Access-Control-Allow-Origin: *` and never `Allow-Credentials`. A response authorized by the artist's session, an agent key or a signed link gets no CORS headers.
+- `TAPES_URL` is optional. Unset means `DEFAULT_TAPES_URL`, and `off` hides the **+ Tapes** link.
+
 ## Agent access
 
 Every artist capability must also be an MCP tool (`src/worker/mcp.ts`). When you add a StudioGroup endpoint or another artist action, add the tool and its entry in `studioToolCoverage` / `otherToolCoverage`; the type check and `src/worker/mcp.test.ts` fail until you do. Tools and HTTP handlers share the business logic in `src/worker/studio.ts`: never duplicate it. Keep `/llms.txt` (`src/worker/agentDocs.ts`) accurate when routes or vocabulary change.

@@ -24,11 +24,13 @@ const catalog: Catalog = {
           takeId: TakeId.make('take-1'),
           title: 'Night <Drive>',
           maybeDurationMs: Option.none(),
+          maybeReleasedAt: Option.none(),
         }),
       ],
     },
   ],
   singles: [PublicTrack.ComingSoon({ songId: teaser, title: 'Ghosts' })],
+  maybeCollectUrl: Option.none(),
 }
 
 const origin = 'https://wrens.example'

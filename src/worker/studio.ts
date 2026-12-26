@@ -4,6 +4,8 @@
 
 import { Array, Data, Effect, Option, Order, String } from 'effect'
 
+import { DEFAULT_TAPES_URL, collectSiteUrl } from '@audetic/open-doors'
+
 import {
   Invalid,
   NotFound,
@@ -348,6 +350,48 @@ export const updateRecorderSettings = (next: RecorderSettings) =>
 
 export const listFans = Store.use(store => store.listFans)
 
+// PUBLIC ACCESS
+// NOTE: The one rule for who may hear a take without signing in. The audio
+// route, the catalog, the feed and the CORS headers that let other sites
+// (Audetic Tapes) read audio all follow it. A take is public only when its
+// song is Released and it is the song's primary take.
+
+export type TakeVisibility = 'Public' | 'Private'
+
+export const takeVisibility = (song: Song, take: Take): TakeVisibility =>
+  song.status === 'Released' &&
+  Option.contains(song.maybePrimaryTakeId, take.id)
+    ? 'Public'
+    : 'Private'
+
+// AUDETIC TAPES
+// NOTE: TAPES_URL points the public page's Collect links at an Audetic Tapes.
+// Unset or empty means Mat's Tapes, so an artist who merges an update without
+// reading it still gets working links; `off` hides them.
+
+export const resolveTapesUrl = (
+  configured: string | undefined,
+): Option.Option<string> => {
+  const value = String.trim(configured ?? '')
+  if (String.isEmpty(value)) {
+    return Option.some(DEFAULT_TAPES_URL)
+  }
+  if (['off', 'none', 'false'].includes(value.toLowerCase())) {
+    return Option.none()
+  }
+  return URL.canParse(value) && /^https?:$/.test(new URL(value).protocol)
+    ? Option.some(value.replace(/\/+$/, ''))
+    : Option.some(DEFAULT_TAPES_URL)
+}
+
+export const collectUrl = (origin: string) =>
+  Effect.gen(function* () {
+    const env = yield* Env
+    return Option.map(resolveTapesUrl(env.TAPES_URL), tapesUrl =>
+      collectSiteUrl(tapesUrl, origin),
+    )
+  })
+
 // PUBLIC CATALOG
 
 const toPublicTrack = (
@@ -362,17 +406,16 @@ const toPublicTrack = (
       PublicTrack.ComingSoon({ songId: song.id, title: song.title }),
     )
   }
-  return Option.flatMap(song.maybePrimaryTakeId, primaryTakeId =>
-    Option.map(
-      Array.findFirst(takes, take => take.id === primaryTakeId),
-      take =>
-        PublicTrack.Playable({
-          songId: song.id,
-          takeId: take.id,
-          title: song.title,
-          maybeDurationMs: take.maybeDurationMs,
-        }),
-    ),
+  return Option.map(
+    Array.findFirst(takes, take => takeVisibility(song, take) === 'Public'),
+    take =>
+      PublicTrack.Playable({
+        songId: song.id,
+        takeId: take.id,
+        title: song.title,
+        maybeDurationMs: take.maybeDurationMs,
+        maybeReleasedAt: song.maybeReleasedAt,
+      }),
   )
 }
 
@@ -382,49 +425,62 @@ const byTrackNumber = Order.mapInput(Order.Number, (song: Song) =>
 
 const byCreatedAt = Order.mapInput(Order.Number, (song: Song) => song.createdAt)
 
-export const catalog = Effect.gen(function* () {
-  const store = yield* Store
-  const [profile, songs, takes, albums] = yield* Effect.all(
-    [store.profile, store.listSongs, store.listAllTakes, store.listAlbums],
-    { concurrency: 'unbounded' },
-  )
+// `origin` is this site's own, such as https://wrens.example.
+export const catalog = (origin: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const [profile, songs, takes, albums, maybeCollectUrl] = yield* Effect.all(
+      [
+        store.profile,
+        store.listSongs,
+        store.listAllTakes,
+        store.listAlbums,
+        collectUrl(origin),
+      ],
+      { concurrency: 'unbounded' },
+    )
 
-  const publicTracks = (candidates: ReadonlyArray<Song>) =>
-    Array.getSomes(
-      Array.map(candidates, song =>
-        toPublicTrack(
-          song,
-          Array.filter(takes, take => take.songId === song.id),
+    const publicTracks = (candidates: ReadonlyArray<Song>) =>
+      Array.getSomes(
+        Array.map(candidates, song =>
+          toPublicTrack(
+            song,
+            Array.filter(takes, take => take.songId === song.id),
+          ),
         ),
+      )
+
+    const publicAlbums = Array.getSomes(
+      Array.map(albums, album => {
+        const tracks = publicTracks(
+          Array.sort(
+            Array.filter(songs, song =>
+              Option.contains(song.maybeAlbumId, album.id),
+            ),
+            byTrackNumber,
+          ),
+        )
+        return Array.isReadonlyArrayNonEmpty(tracks)
+          ? Option.some({ album, tracks })
+          : Option.none()
+      }),
+    )
+
+    const singles = publicTracks(
+      Array.sort(
+        Array.filter(songs, song => Option.isNone(song.maybeAlbumId)),
+        Order.flip(byCreatedAt),
       ),
     )
 
-  const publicAlbums = Array.getSomes(
-    Array.map(albums, album => {
-      const tracks = publicTracks(
-        Array.sort(
-          Array.filter(songs, song =>
-            Option.contains(song.maybeAlbumId, album.id),
-          ),
-          byTrackNumber,
-        ),
-      )
-      return Array.isReadonlyArrayNonEmpty(tracks)
-        ? Option.some({ album, tracks })
-        : Option.none()
-    }),
-  )
-
-  const singles = publicTracks(
-    Array.sort(
-      Array.filter(songs, song => Option.isNone(song.maybeAlbumId)),
-      Order.flip(byCreatedAt),
-    ),
-  )
-
-  const result: Catalog = { profile, albums: publicAlbums, singles }
-  return result
-})
+    const result: Catalog = {
+      profile,
+      albums: publicAlbums,
+      singles,
+      maybeCollectUrl,
+    }
+    return result
+  })
 
 // SONG LINKS
 // NOTE: What a song link shows the public: the song to play, a teaser, or
@@ -437,7 +493,7 @@ export const songLink = (songId: SongId, origin: string) =>
     const store = yield* Store
     const song = yield* orNotFound('song')(store.findSong(songId))
     const shows: SongLinkShows = Option.match(
-      findPublicTrack(yield* catalog, songId),
+      findPublicTrack(yield* catalog(origin), songId),
       { onNone: () => 'NotPublic', onSome: track => track._tag },
     )
     return {

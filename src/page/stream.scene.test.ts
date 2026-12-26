@@ -41,22 +41,36 @@ const catalog: Catalog = {
       takeId: TakeId.make('take-0'),
       title: 'Intro',
       maybeDurationMs: Option.none(),
+      maybeReleasedAt: Option.none(),
     }),
     PublicTrack.Playable({
       songId: nightDrive,
       takeId: nightDriveTake,
       title: 'Night Drive',
       maybeDurationMs: Option.some(180_000),
+      maybeReleasedAt: Option.none(),
     }),
     PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
   ],
+  maybeCollectUrl: Option.none(),
 }
 
-const loaded = (maybeLinkedSongId: Option.Option<SongId>) =>
+const loaded = (
+  maybeLinkedSongId: Option.Option<SongId>,
+  loadedCatalog: Catalog = catalog,
+) =>
   update(
     init(maybeLinkedSongId).model,
-    Message.SucceededLoadCatalog({ catalog }),
+    Message.SucceededLoadCatalog({ catalog: loadedCatalog }),
   ).model
+
+const collectUrl =
+  'https://tapes.audetic.link/c?site=https%3A%2F%2Fwrens.example'
+
+const collectable: Catalog = {
+  ...catalog,
+  maybeCollectUrl: Option.some(collectUrl),
+}
 
 const streamView = withViewInputs(view, {
   viewer: Viewer.Visitor(),
@@ -123,6 +137,35 @@ describe('public page song links', () => {
       expect(
         text('Link copied. Paste it anywhere to share this song.'),
       ).toExist(),
+    )
+  })
+})
+
+describe('collecting in Audetic Tapes', () => {
+  test('the display links fans to follow the artist in Tapes', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.none(), collectable)),
+      expect(role('link', { name: '+ Tapes' })).toHaveAttr('href', collectUrl),
+    )
+  })
+
+  test('a song link collects that song', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.some(nightDrive), collectable)),
+      expect(role('link', { name: '+ Tapes' })).toHaveAttr(
+        'href',
+        `${collectUrl}&song=${nightDrive}`,
+      ),
+    )
+  })
+
+  test('the link is gone when the artist turned it off', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.none())),
+      expect(role('link', { name: '+ Tapes' })).toBeAbsent(),
     )
   })
 })

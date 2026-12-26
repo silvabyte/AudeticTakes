@@ -26,9 +26,11 @@ const catalog: Catalog = {
       takeId: TakeId.make('take-1'),
       title: 'Night Drive',
       maybeDurationMs: Option.some(180_000),
+      maybeReleasedAt: Option.none(),
     }),
     PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
   ],
+  maybeCollectUrl: Option.none(),
 }
 
 const loaded = (maybeLinkedSongId: Option.Option<SongId>) =>

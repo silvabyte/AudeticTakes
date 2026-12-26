@@ -68,6 +68,9 @@ export const Song = Schema.Struct({
   maybeAlbumId: Schema.OptionFromNullOr(AlbumId),
   maybeTrackNumber: Schema.OptionFromNullOr(Schema.Number),
   maybePrimaryTakeId: Schema.OptionFromNullOr(TakeId),
+  // When the song last became Released (Unix epoch ms). Kept while it is
+  // pulled back, and replaced when it is released again.
+  maybeReleasedAt: Schema.OptionFromNullOr(Schema.Number),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
 })
@@ -126,6 +129,9 @@ export const RecorderSettings = Schema.Struct({
 export type RecorderSettings = typeof RecorderSettings.Type
 
 // PUBLIC CATALOG
+// NOTE: The catalog is part of the Open Doors contract that Audetic Tapes and
+// other apps read (packages/open-doors). Only add fields; never rename or
+// remove one. src/worker/openDoors.test.ts checks it against the contract.
 
 export const PublicTrack = defineTaggedUnion({
   Playable: {
@@ -133,6 +139,7 @@ export const PublicTrack = defineTaggedUnion({
     takeId: TakeId,
     title: Schema.String,
     maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
+    maybeReleasedAt: Schema.OptionFromNullOr(Schema.Number),
   },
   ComingSoon: { songId: SongId, title: Schema.String },
 })
@@ -148,6 +155,9 @@ export const Catalog = Schema.Struct({
   profile: Profile,
   albums: Schema.Array(PublicAlbum),
   singles: Schema.Array(PublicTrack),
+  // Where fans collect this site in Audetic Tapes. None when the artist turned
+  // Collect links off.
+  maybeCollectUrl: Schema.OptionFromNullOr(Schema.String),
 })
 export type Catalog = typeof Catalog.Type
 

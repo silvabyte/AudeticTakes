@@ -5,6 +5,8 @@ import { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { modifyFields } from 'foldkit/struct'
 
+import { collectSongUrlFrom } from '@audetic/open-doors'
+
 import { describeFailure, withApi } from '../api'
 import { Track } from '../player'
 import { joinRouter } from '../route'
@@ -505,6 +507,42 @@ const fanCallView = (viewer: Viewer, h: HtmlBuilder<Message>): Html =>
       )
     : h.empty
 
+// NOTE: Sends the fan to Audetic Tapes to keep this artist (or, on a song's
+// link, that song) on their shelf. The artist can turn it off (TAPES_URL).
+const collectView = (
+  catalog: Catalog,
+  maybeLinkedSongId: Option.Option<SongId>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Option.match(catalog.maybeCollectUrl, {
+    onNone: () => h.empty,
+    onSome: siteCollectUrl => {
+      const maybeSongId = Option.map(
+        linkedTrack(catalog, maybeLinkedSongId),
+        track => track.songId,
+      )
+      return h.a(
+        [
+          h.Href(
+            Option.match(maybeSongId, {
+              onNone: () => siteCollectUrl,
+              onSome: songId => collectSongUrlFrom(siteCollectUrl, songId),
+            }),
+          ),
+          h.Target('_blank'),
+          h.Rel('noopener'),
+          h.Class('text-lcd-ink hover:text-signal'),
+          h.Title(
+            Option.isSome(maybeSongId)
+              ? 'Save this song in Audetic Tapes'
+              : 'Follow in Audetic Tapes',
+          ),
+        ],
+        ['+ Tapes'],
+      )
+    },
+  })
+
 // A decorative level meter, like a recorder's display at rest. Bar heights
 // come from the artist's name, so each artist's page has its own shape and it
 // never changes between visits.
@@ -588,7 +626,13 @@ const catalogView = (
             ],
             [
               h.span([h.Class('text-lcd-dim')], ['Now streaming']),
-              fanCallView(viewer, h),
+              h.div(
+                [h.Class('flex items-center gap-4')],
+                [
+                  collectView(catalog, model.maybeLinkedSongId, h),
+                  fanCallView(viewer, h),
+                ],
+              ),
             ],
           ),
           meterView(catalog.profile.name, h),

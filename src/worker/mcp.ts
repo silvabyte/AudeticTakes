@@ -1014,7 +1014,8 @@ const ArtistToolHandlers = ArtistTools.toLayer({
       Effect.flatMap(requestOrigin, origin => Studio.songLink(songId, origin)),
     ),
 
-  get_public_catalog: () => asTool(Studio.catalog),
+  get_public_catalog: () =>
+    asTool(Effect.flatMap(requestOrigin, Studio.catalog)),
 })
 
 // SERVER

@@ -60,6 +60,12 @@ Under the hood your app serves an [MCP](https://modelcontextprotocol.io) server 
 
 Chat apps whose connectors only take a URL and then ask you to sign in (OAuth) aren't supported yet. That's on the roadmap.
 
+### Fans can follow you anywhere (Open Doors)
+
+Your public page has a podcast feed at `/feed.xml`: paste your page's address into a podcast app and released songs show up there. The **+ Tapes** link on your public page lets fans follow you, or save a song, in [Audetic Tapes](https://tapes.audetic.link), the Audetic fan app. Your music still streams from your own app, and Tapes never tells you, or anyone else, who follows you.
+
+Other apps can read what your public page already shows: your name, your released songs and teasers, and the audio of each released song's primary take. Nothing private is shared. To send the **+ Tapes** link somewhere else, set `TAPES_URL` to another Tapes address; set it to `off` to hide it. (For now `TAPES_URL` only takes effect when you deploy from your computer.)
+
 ### Getting updates
 
 Every Monday your fork checks for a new Audetic Takes release. When there is one, it opens a pull request named **Update Audetic Takes to vX.Y.Z**. The pull request lists what changed and keeps your `artist/` files as they are. **Merge it, and the Deploy workflow ships the update.** Your songs, takes and fans carry over: database changes apply themselves during the deploy. You can also check for a release right away from **Sync upstream** on the Actions tab.
@@ -106,7 +112,7 @@ The stack is CAFE: **C**loudflare, **A**lchemy, **F**oldkit, **E**ffect.
 - The artist account lives in deploy secrets, not the database. Fan passwords are hashed with PBKDF2-SHA256.
 - Sessions are random tokens. Only their SHA-256 is stored. The cookie is HttpOnly, Secure and SameSite=Lax.
 - Cross-site writes are refused.
-- Public audio requests are served only for the primary take of a released song.
+- Public audio requests are served only for the primary take of a released song. Only those, the public catalog, the feed and `/.well-known/audetic.json` may be read by other sites (CORS, never with credentials).
 
 ## Develop
 

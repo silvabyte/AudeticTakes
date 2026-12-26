@@ -33,6 +33,7 @@ interface SongRow {
   readonly album_id: string | null
   readonly track_number: number | null
   readonly primary_take_id: string | null
+  readonly released_at: number | null
   readonly created_at: number
   readonly updated_at: number
 }
@@ -106,6 +107,7 @@ const toSong = (row: SongRow): Song => ({
     Option.fromNullOr(row.primary_take_id),
     TakeId.make,
   ),
+  maybeReleasedAt: Option.fromNullOr(row.released_at),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
@@ -312,10 +314,17 @@ const make = Effect.gen(function* () {
         },
       )
 
+      const status = patch.status ?? current.status
+      const releasedAt =
+        status === 'Released' && current.status !== 'Released'
+          ? now
+          : Option.getOrNull(current.maybeReleasedAt)
+
       const rows = yield* sql<SongRow>`
         UPDATE songs SET
           title = ${patch.title ?? current.title},
-          status = ${patch.status ?? current.status},
+          status = ${status},
+          released_at = ${releasedAt},
           album_id = ${albumChange.albumId},
           track_number = ${albumChange.trackNumber},
           primary_take_id = ${patch.primaryTakeId ?? Option.getOrNull(current.maybePrimaryTakeId)},

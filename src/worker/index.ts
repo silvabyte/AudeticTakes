@@ -2,6 +2,7 @@ import { Layer } from 'effect'
 import { HttpRouter, HttpServer } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 
+import { catalogPath, feedPath, manifestPath } from '@audetic/open-doors'
 import { D1Client } from '@effect/sql-d1'
 
 import { AudeticApi, llmsTxtPath, mcpPath, songPagePrefix } from '../shared/api'
@@ -12,6 +13,12 @@ import { Env, type WorkerEnv } from './env'
 import { ApiHandlers } from './handlers'
 import { McpRoutes } from './mcp'
 import { handleLegacyMcp, isLegacyMcpRequest } from './mcpCompat'
+import {
+  OpenDoorsRoutes,
+  isOpenDoorsPath,
+  preflightResponse,
+  withPublicCors,
+} from './openDoors'
 import { SongPageRoutes } from './songPage'
 import { Store } from './store'
 
@@ -30,6 +37,7 @@ export const makeHandler = (env: WorkerEnv) => {
     AudioRoutes,
     AgentDocRoutes,
     SongPageRoutes,
+    OpenDoorsRoutes,
     McpRoutes(Services),
   ).pipe(
     HttpRouter.provideRequest(Services),
@@ -42,13 +50,17 @@ export const makeHandler = (env: WorkerEnv) => {
   return HttpRouter.toWebHandler(App).handler
 }
 
-let cachedHandler: ReturnType<typeof makeHandler> | undefined
+type Handler = ReturnType<typeof makeHandler>
+
+let cachedHandler: Handler | undefined
 
 const isWorkerPath = (pathname: string): boolean =>
   pathname.startsWith('/api/') ||
   pathname.startsWith(songPagePrefix) ||
   pathname === mcpPath ||
-  pathname === llmsTxtPath
+  pathname === llmsTxtPath ||
+  pathname === manifestPath ||
+  pathname === feedPath
 
 // NOTE: Cookie-authenticated writes from another site are refused. Requests
 // that carry an agent key in the Authorization header are exempt: auth.ts
@@ -65,21 +77,39 @@ const isCrossSiteWrite = (request: Request, url: URL): boolean => {
   return origin !== null && origin !== url.origin
 }
 
+// Everything the Worker does with a request, given the way to get the Effect
+// handler (built once per isolate in production, once per test in tests).
+export const route = (
+  request: Request,
+  env: WorkerEnv,
+  getHandler: () => Handler,
+): Promise<Response> => {
+  const url = new URL(request.url)
+  if (!isWorkerPath(url.pathname)) {
+    return env.ASSETS.fetch(request)
+  }
+  if (request.method === 'OPTIONS' && isOpenDoorsPath(url.pathname)) {
+    return Promise.resolve(preflightResponse())
+  }
+  if (isCrossSiteWrite(request, url)) {
+    return Promise.resolve(
+      new Response('Cross-site request refused', { status: 403 }),
+    )
+  }
+  const handler = getHandler()
+  if (url.pathname === mcpPath && isLegacyMcpRequest(request)) {
+    return handleLegacyMcp(request, forwarded => handler(forwarded))
+  }
+  // NOTE: The public catalog reads the same for everyone, so any site may
+  // read it (Open Doors).
+  if (url.pathname === catalogPath && request.method === 'GET') {
+    return handler(request).then(withPublicCors)
+  }
+  return handler(request)
+}
+
 export default {
   fetch(request: Request, env: WorkerEnv): Promise<Response> {
-    const url = new URL(request.url)
-    if (!isWorkerPath(url.pathname)) {
-      return env.ASSETS.fetch(request)
-    }
-    if (isCrossSiteWrite(request, url)) {
-      return Promise.resolve(
-        new Response('Cross-site request refused', { status: 403 }),
-      )
-    }
-    const handler = (cachedHandler ??= makeHandler(env))
-    if (url.pathname === mcpPath && isLegacyMcpRequest(request)) {
-      return handleLegacyMcp(request, forwarded => handler(forwarded))
-    }
-    return handler(request)
+    return route(request, env, () => (cachedHandler ??= makeHandler(env)))
   },
 }
