@@ -24,7 +24,7 @@ A take is public only when its song is Released and it is either the song's prim
 
 ## Neighbors
 
-The manifest and catalog list `neighbors`, each `{ origin, name }`, in the artist's order. They make a webring with no central index: `walkNeighbors({ from, readManifest })` walks it breadth-first, two hops by default, reading each manifest at most once (and none for the outer ring). Each `ExploredSite` says how far it is, who listed it, and whether a pair list each other (`mutualWith`). Bring your own `readManifest` (for Tapes, a `fetch` of `manifestUrl(origin)`); sites that fail to load are collected in `unreachable`, never thrown. `normalizeOrigin(input)` turns `mara.band` or a pasted page link into `https://mara.band`, and `listsNeighbor(manifest, origin)` checks a listing.
+The manifest and catalog list `neighbors`, each `{ origin, name }`, in the artist's order. They make a webring with no central index: `walkNeighbors({ from, readManifest })` walks it breadth-first, two hops by default, reading each manifest at most once (and none for the outer ring). Each `ExploredSite` says how far it is, who listed it, and whether a pair list each other (`mutualWith`). Bring your own `readManifest` (for Tapes, a `fetch` of `manifestUrl(origin)`); sites that fail to load are collected in `unreachable`, never thrown. `normalizeOrigin(input)` turns `mara.band` or a pasted page link into `https://mara.band`, `listsNeighbor(manifest, origin)` checks a listing, and `siteName(name, fallback)` makes a name from someone else's manifest safe to show (one line, no control or bidi characters, at most 100 characters). Readers should apply it to every name they display; `walkNeighbors` already does.
 
 ## Links into Tapes
 
