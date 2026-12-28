@@ -172,3 +172,130 @@ describe('collecting in Audetic Tapes', () => {
     )
   })
 })
+
+// EVOLUTION AND NEIGHBORS
+
+const demoTake = TakeId.make('take-demo')
+
+const withEvolution: Catalog = {
+  ...collectable,
+  singles: [
+    PublicTrack.Playable({
+      songId: nightDrive,
+      takeId: nightDriveTake,
+      title: 'Night Drive',
+      maybeDurationMs: Option.some(180_000),
+      maybeReleasedAt: Option.none(),
+      evolution: [
+        {
+          takeId: demoTake,
+          number: 1,
+          recordedAt: Date.UTC(2026, 2, 3),
+          maybeDurationMs: Option.some(95_000),
+          maybeLinerNote: Option.some('Voice memo on the ferry.'),
+          isPrimary: false,
+        },
+        {
+          takeId: nightDriveTake,
+          number: 4,
+          recordedAt: Date.UTC(2026, 5, 1),
+          maybeDurationMs: Option.some(180_000),
+          maybeLinerNote: Option.none(),
+          isPrimary: true,
+        },
+      ],
+    }),
+    PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
+  ],
+  neighbors: [
+    { origin: 'https://mara.band', name: 'Mara' },
+    { origin: 'https://lowtide.workers.dev', name: 'Low Tide' },
+  ],
+}
+
+const evolutionButton = role('button', {
+  name: 'Evolution of Night Drive: hear how it grew',
+})
+
+describe('public page Evolution', () => {
+  test('a song with an Evolution opens it to hear how it grew', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.none(), withEvolution)),
+      expect(evolutionButton).toHaveAttr('aria-expanded', 'false'),
+      expect(text('Voice memo on the ferry.')).toBeAbsent(),
+      click(evolutionButton),
+      expect(evolutionButton).toHaveAttr('aria-expanded', 'true'),
+      expect(text('Voice memo on the ferry.')).toExist(),
+      expect(role('link', { name: '+ Tape' })).toHaveAttr(
+        'href',
+        `${collectUrl}&song=${nightDrive}&tape=evolution`,
+      ),
+      click(role('button', { name: 'Play Night Drive, TK 01' })),
+      expectOutMessage(
+        OutMessage.RequestedPlayback({
+          queue: [
+            {
+              takeId: demoTake,
+              title: 'Night Drive',
+              detail: 'The Wrens · TK 01 · Evolution',
+              maybeDurationMs: Option.some(95_000),
+            },
+            {
+              takeId: nightDriveTake,
+              title: 'Night Drive',
+              detail: 'The Wrens · TK 04 · Evolution',
+              maybeDurationMs: Option.some(180_000),
+            },
+          ],
+          startIndex: 0,
+        }),
+      ),
+      click(evolutionButton),
+      expect(text('Voice memo on the ferry.')).toBeAbsent(),
+    )
+  })
+
+  test('a song link opens its Evolution straight away', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.some(nightDrive), withEvolution)),
+      expect(evolutionButton).toHaveAttr('aria-expanded', 'true'),
+      expect(text('Voice memo on the ferry.')).toExist(),
+    )
+  })
+
+  test('songs without one show no Evolution', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.some(nightDrive))),
+      expect(evolutionButton).toBeAbsent(),
+    )
+  })
+})
+
+describe('public page neighbors', () => {
+  test('lists the artist’s neighbors, opening each in a new tab', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.none(), withEvolution)),
+      expect(role('navigation', { name: 'Neighbors' })).toExist(),
+      expect(role('link', { name: 'Mara (mara.band)' })).toHaveAttr(
+        'href',
+        'https://mara.band',
+      ),
+      expect(role('link', { name: 'Mara (mara.band)' })).toHaveAttr(
+        'target',
+        '_blank',
+      ),
+    )
+  })
+
+  test('shows nothing when there are none', () => {
+    scene(
+      { update, view: streamView },
+      given(loaded(Option.none())),
+      expect(role('navigation', { name: 'Neighbors' })).toBeAbsent(),
+    )
+  })
+})

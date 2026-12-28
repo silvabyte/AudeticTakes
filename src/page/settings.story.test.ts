@@ -1,4 +1,5 @@
 import { Option } from 'effect'
+import { AsyncData } from 'foldkit'
 import {
   Command,
   expectNoOutMessage,
@@ -12,14 +13,20 @@ import { modifyFields } from 'foldkit/struct'
 import { describe, expect, test } from 'vitest'
 
 import { LinkShare } from '../shareLink'
-import { MAX_COUNT_IN_SECONDS } from '../shared/domain'
+import { MAX_COUNT_IN_SECONDS, type Neighbor } from '../shared/domain'
 import {
+  AddNeighbor,
+  ArrangeNeighbors,
+  CheckNeighbors,
   Message,
+  NeighborWork,
   OutMessage,
   RecorderForm,
+  RemoveNeighbor,
   SaveRecorderSettings,
   SharePublicPage,
   init,
+  movedNeighbor,
   update,
 } from './settings'
 
@@ -159,6 +166,186 @@ describe('setup share public page', () => {
       ),
       message(Message.ClickedSharePublicPage()),
       Command.expectNone(),
+    )
+  })
+})
+
+// NEIGHBORS
+
+const neighbor = (origin: string, name: string): Neighbor => ({
+  origin,
+  name,
+  addedAt: 0,
+  maybeVerifiedAt: Option.some(0),
+  listsBack: false,
+})
+
+const mara = neighbor('https://mara.band', 'Mara')
+const lowTide = neighbor('https://lowtide.workers.dev', 'Low Tide')
+const kelp = neighbor('https://kelp.example', 'Kelp')
+
+const withNeighbors = (neighbors: ReadonlyArray<Neighbor>) =>
+  update(init().model, Message.SucceededLoadNeighbors({ neighbors })).model
+
+describe('setup neighbors', () => {
+  test('adding a site reads it, then lists it last and clears the field', () => {
+    story(
+      update,
+      given(withNeighbors([mara])),
+      message(
+        Message.ChangedNeighborDraft({ value: '  lowtide.workers.dev ' }),
+      ),
+      message(Message.SubmittedNeighbor()),
+      model(adding => {
+        expect(adding.neighborWork).toEqual(NeighborWork.Adding())
+      }),
+      Command.resolve(
+        AddNeighbor,
+        Message.SucceededAddNeighbor({ neighbor: lowTide }),
+      ),
+      model(added => {
+        expect(added.neighborDraft).toBe('')
+        expect(added.neighborWork).toEqual(NeighborWork.Idle())
+        expect(
+          Option.map(AsyncData.getData(added.neighbors), list =>
+            list.map(({ name }) => name),
+          ),
+        ).toEqual(Option.some(['Mara', 'Low Tide']))
+      }),
+    )
+  })
+
+  test('a site that can’t be added says why and keeps what was typed', () => {
+    story(
+      update,
+      given(withNeighbors([])),
+      message(Message.ChangedNeighborDraft({ value: 'example.org' })),
+      message(Message.SubmittedNeighbor()),
+      Command.resolve(
+        AddNeighbor,
+        Message.FailedNeighborWork({
+          reason: 'example.org isn’t an Audetic site.',
+        }),
+      ),
+      model(failed => {
+        expect(failed.neighborDraft).toBe('example.org')
+        expect(failed.neighborWork).toEqual(
+          NeighborWork.Failed({ reason: 'example.org isn’t an Audetic site.' }),
+        )
+      }),
+      message(Message.ChangedNeighborDraft({ value: 'mara.band' })),
+      model(typing => {
+        expect(typing.neighborWork).toEqual(NeighborWork.Idle())
+      }),
+    )
+  })
+
+  test('an empty field adds nothing', () => {
+    story(
+      update,
+      given(withNeighbors([])),
+      message(Message.ChangedNeighborDraft({ value: '   ' })),
+      message(Message.SubmittedNeighbor()),
+      Command.expectNone(),
+    )
+  })
+
+  test('moving a neighbor saves the whole new order', () => {
+    story(
+      update,
+      given(withNeighbors([mara, lowTide, kelp])),
+      message(
+        Message.ClickedMoveNeighbor({ origin: kelp.origin, direction: 'Up' }),
+      ),
+      Command.expectExact(
+        ArrangeNeighbors({
+          origins: [mara.origin, kelp.origin, lowTide.origin],
+        }),
+      ),
+      Command.resolve(
+        ArrangeNeighbors,
+        Message.SucceededUpdateNeighbors({ neighbors: [mara, kelp, lowTide] }),
+      ),
+      model(moved => {
+        expect(moved.neighborWork).toEqual(NeighborWork.Idle())
+      }),
+    )
+  })
+
+  test('removing a neighbor drops it from the list', () => {
+    story(
+      update,
+      given(withNeighbors([mara, lowTide])),
+      message(Message.ClickedRemoveNeighbor({ origin: mara.origin })),
+      Command.resolve(
+        RemoveNeighbor,
+        Message.SucceededRemoveNeighbor({ origin: mara.origin }),
+      ),
+      model(removed => {
+        expect(AsyncData.getData(removed.neighbors)).toEqual(
+          Option.some([lowTide]),
+        )
+      }),
+    )
+  })
+
+  test('checking reads every neighbor again and shows what changed', () => {
+    const renamed = { ...mara, name: 'Mara (duo)', listsBack: true }
+    story(
+      update,
+      given(withNeighbors([mara, lowTide])),
+      message(Message.ClickedCheckNeighbors()),
+      model(checking => {
+        expect(checking.neighborWork).toEqual(NeighborWork.Checking())
+      }),
+      Command.expectExact(CheckNeighbors()),
+      Command.resolve(
+        CheckNeighbors,
+        Message.SucceededUpdateNeighbors({ neighbors: [renamed, lowTide] }),
+      ),
+      model(checked => {
+        expect(AsyncData.getData(checked.neighbors)).toEqual(
+          Option.some([renamed, lowTide]),
+        )
+      }),
+    )
+  })
+
+  test('only one change runs at a time', () => {
+    story(
+      update,
+      given(
+        modifyFields(withNeighbors([mara, lowTide]), {
+          neighborWork: () => NeighborWork.Checking(),
+        }),
+      ),
+      message(Message.ClickedRemoveNeighbor({ origin: mara.origin })),
+      message(
+        Message.ClickedMoveNeighbor({ origin: mara.origin, direction: 'Down' }),
+      ),
+      message(Message.ClickedCheckNeighbors()),
+      Command.expectNone(),
+    )
+  })
+})
+
+describe('movedNeighbor', () => {
+  const list = [mara, lowTide, kelp]
+
+  test('swaps a neighbor with the one above or below', () => {
+    expect(movedNeighbor(list, lowTide.origin, 'Up')).toEqual(
+      Option.some([lowTide.origin, mara.origin, kelp.origin]),
+    )
+    expect(movedNeighbor(list, lowTide.origin, 'Down')).toEqual(
+      Option.some([mara.origin, kelp.origin, lowTide.origin]),
+    )
+  })
+
+  test('cannot move past either end, or move a stranger', () => {
+    expect(movedNeighbor(list, mara.origin, 'Up')).toEqual(Option.none())
+    expect(movedNeighbor(list, kelp.origin, 'Down')).toEqual(Option.none())
+    expect(movedNeighbor(list, 'https://stranger.example', 'Up')).toEqual(
+      Option.none(),
     )
   })
 })

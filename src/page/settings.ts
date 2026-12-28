@@ -17,15 +17,32 @@ import {
 import {
   Fan,
   MAX_COUNT_IN_SECONDS,
+  MAX_NEIGHBORS,
+  Neighbor,
   Profile,
   RecorderSettings,
 } from '../shared/domain'
-import { asyncView, formatDate } from '../ui'
+import { asyncView, formatDate, formatDateTime } from '../ui'
 import * as AgentAccess from './agentAccess'
 
 // MODEL
 
 const FansData = AsyncData.Schema(Schema.Array(Fan), Schema.String)
+const NeighborsData = AsyncData.Schema(Schema.Array(Neighbor), Schema.String)
+
+// What the neighbors panel is doing. One action at a time: each answer
+// replaces the whole list.
+export const NeighborWork = defineTaggedUnion({
+  Idle: {},
+  Adding: {},
+  Saving: {},
+  Checking: {},
+  Failed: { reason: Schema.String },
+})
+export type NeighborWork = typeof NeighborWork.Type
+
+export const Direction = Schema.Literals(['Up', 'Down'])
+export type Direction = typeof Direction.Type
 
 export const ProfileForm = defineTaggedUnion({
   Loading: {},
@@ -66,6 +83,9 @@ export const Model = Schema.Struct({
   maybeSavedNotice: Schema.Option(Schema.String),
   recorder: RecorderForm,
   fans: FansData.schema,
+  neighbors: NeighborsData.schema,
+  neighborDraft: Schema.String,
+  neighborWork: NeighborWork,
   publicLink: LinkShare,
   agentAccess: AgentAccess.Model,
 })
@@ -89,6 +109,17 @@ export const Message = defineMessageUnion({
   FailedSaveRecorderSettings: { reason: Schema.String },
   SucceededLoadFans: { fans: Schema.Array(Fan) },
   FailedLoadFans: { reason: Schema.String },
+  SucceededLoadNeighbors: { neighbors: Schema.Array(Neighbor) },
+  FailedLoadNeighbors: { reason: Schema.String },
+  ChangedNeighborDraft: { value: Schema.String },
+  SubmittedNeighbor: {},
+  SucceededAddNeighbor: { neighbor: Neighbor },
+  ClickedRemoveNeighbor: { origin: Schema.String },
+  SucceededRemoveNeighbor: { origin: Schema.String },
+  ClickedMoveNeighbor: { origin: Schema.String, direction: Direction },
+  ClickedCheckNeighbors: {},
+  SucceededUpdateNeighbors: { neighbors: Schema.Array(Neighbor) },
+  FailedNeighborWork: { reason: Schema.String },
   ClickedSharePublicPage: {},
   CompletedSharePublicPage: { outcome: ShareLinkOutcome },
   FailedSharePublicPage: { reason: Schema.String },
@@ -181,6 +212,61 @@ const LoadFans = Command.define('LoadFans', {
   ),
 })
 
+const failNeighborWork = (error: unknown) =>
+  Effect.succeed(Message.FailedNeighborWork({ reason: describeFailure(error) }))
+
+export const LoadNeighbors = Command.define('LoadNeighbors', {
+  messages: [Message.SucceededLoadNeighbors, Message.FailedLoadNeighbors],
+  execute: withApi(client => client.studio.neighbors()).pipe(
+    Effect.map(neighbors => Message.SucceededLoadNeighbors({ neighbors })),
+    Effect.catch(error =>
+      Effect.succeed(
+        Message.FailedLoadNeighbors({ reason: describeFailure(error) }),
+      ),
+    ),
+  ),
+})
+
+export const AddNeighbor = Command.define('AddNeighbor', {
+  args: { url: Schema.String },
+  messages: [Message.SucceededAddNeighbor, Message.FailedNeighborWork],
+  execute: ({ url }) =>
+    withApi(client => client.studio.addNeighbor({ payload: { url } })).pipe(
+      Effect.map(neighbor => Message.SucceededAddNeighbor({ neighbor })),
+      Effect.catch(failNeighborWork),
+    ),
+})
+
+export const RemoveNeighbor = Command.define('RemoveNeighbor', {
+  args: { origin: Schema.String },
+  messages: [Message.SucceededRemoveNeighbor, Message.FailedNeighborWork],
+  execute: ({ origin }) =>
+    withApi(client => client.studio.removeNeighbor({ query: { origin } })).pipe(
+      Effect.as(Message.SucceededRemoveNeighbor({ origin })),
+      Effect.catch(failNeighborWork),
+    ),
+})
+
+export const ArrangeNeighbors = Command.define('ArrangeNeighbors', {
+  args: { origins: Schema.Array(Schema.String) },
+  messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
+  execute: ({ origins }) =>
+    withApi(client =>
+      client.studio.arrangeNeighbors({ payload: { origins } }),
+    ).pipe(
+      Effect.map(neighbors => Message.SucceededUpdateNeighbors({ neighbors })),
+      Effect.catch(failNeighborWork),
+    ),
+})
+
+export const CheckNeighbors = Command.define('CheckNeighbors', {
+  messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
+  execute: withApi(client => client.studio.checkNeighbors()).pipe(
+    Effect.map(neighbors => Message.SucceededUpdateNeighbors({ neighbors })),
+    Effect.catch(failNeighborWork),
+  ),
+})
+
 export const SharePublicPage = Command.define('SharePublicPage', {
   args: { title: Schema.String },
   messages: [Message.CompletedSharePublicPage, Message.FailedSharePublicPage],
@@ -210,6 +296,9 @@ export const init = (): Update.Return<Model, Message> => {
       maybeSavedNotice: Option.none(),
       recorder: RecorderForm.Loading(),
       fans: FansData.Loading(),
+      neighbors: NeighborsData.Loading(),
+      neighborDraft: '',
+      neighborWork: NeighborWork.Idle(),
       publicLink: LinkShare.Idle(),
       agentAccess: agentAccessInit.model,
     },
@@ -217,6 +306,7 @@ export const init = (): Update.Return<Model, Message> => {
       LoadProfile(),
       LoadRecorderSettings(),
       LoadFans(),
+      LoadNeighbors(),
       ...Command.mapMessages(
         agentAccessInit.commands ?? [],
         toGotAgentAccessMessage,
@@ -258,6 +348,45 @@ const foldAgentAccess = Update.foldChild({
     modifyFields(model, { agentAccess: () => nextAgentAccess }),
   toParentMessage: toGotAgentAccessMessage,
 })
+
+const isNeighborWorkBusy = (work: NeighborWork): boolean =>
+  work._tag === 'Adding' || work._tag === 'Saving' || work._tag === 'Checking'
+
+const withNeighbors = (
+  model: Model,
+  neighbors: ReadonlyArray<Neighbor>,
+): Model =>
+  modifyFields(model, {
+    neighbors: () => NeighborsData.Success({ data: neighbors }),
+    neighborWork: () => NeighborWork.Idle(),
+  })
+
+// The neighbors' origins with `origin` moved one place up or down, or None
+// when it can't move that way.
+export const movedNeighbor = (
+  neighbors: ReadonlyArray<Neighbor>,
+  origin: string,
+  direction: Direction,
+): Option.Option<ReadonlyArray<string>> => {
+  const origins = Array.map(neighbors, neighbor => neighbor.origin)
+  return Option.flatMap(
+    Array.findFirstIndex(origins, candidate => candidate === origin),
+    index => {
+      const target = direction === 'Up' ? index - 1 : index + 1
+      return target < 0 || target >= origins.length
+        ? Option.none()
+        : Option.some(
+            Array.map(origins, (candidate, position) =>
+              position === index
+                ? (origins[target] ?? candidate)
+                : position === target
+                  ? origin
+                  : candidate,
+            ),
+          )
+    },
+  )
+}
 
 const publicPageTitle = (model: Model): string =>
   Option.match(model.savedProfile, {
@@ -407,6 +536,98 @@ export const update = (model: Model, message: Message) =>
         fans: () => FansData.Failure({ error: reason }),
       }),
     }),
+    SucceededLoadNeighbors: ({ neighbors }) => ({
+      model: withNeighbors(model, neighbors),
+    }),
+    FailedLoadNeighbors: ({ reason }) => ({
+      model: modifyFields(model, {
+        neighbors: () => NeighborsData.Failure({ error: reason }),
+      }),
+    }),
+    ChangedNeighborDraft: ({ value }) => ({
+      model: modifyFields(model, {
+        neighborDraft: () => value,
+        neighborWork: work =>
+          work._tag === 'Failed' ? NeighborWork.Idle() : work,
+      }),
+    }),
+    SubmittedNeighbor: () => {
+      const url = model.neighborDraft.trim()
+      return url === '' || isNeighborWorkBusy(model.neighborWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              neighborWork: () => NeighborWork.Adding(),
+            }),
+            commands: [AddNeighbor({ url })],
+          }
+    },
+    SucceededAddNeighbor: ({ neighbor }) => ({
+      model: modifyFields(model, {
+        neighbors: neighbors =>
+          NeighborsData.Success({
+            data: [
+              ...Option.getOrElse(AsyncData.getData(neighbors), () => []),
+              neighbor,
+            ],
+          }),
+        neighborDraft: () => '',
+        neighborWork: () => NeighborWork.Idle(),
+      }),
+    }),
+    ClickedRemoveNeighbor: ({ origin }) =>
+      isNeighborWorkBusy(model.neighborWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              neighborWork: () => NeighborWork.Saving(),
+            }),
+            commands: [RemoveNeighbor({ origin })],
+          },
+    SucceededRemoveNeighbor: ({ origin }) =>
+      Option.match(AsyncData.getData(model.neighbors), {
+        onNone: () => ({ model }),
+        onSome: neighbors => ({
+          model: withNeighbors(
+            model,
+            Array.filter(neighbors, neighbor => neighbor.origin !== origin),
+          ),
+        }),
+      }),
+    ClickedMoveNeighbor: ({ origin, direction }) =>
+      isNeighborWorkBusy(model.neighborWork)
+        ? { model }
+        : Option.match(
+            Option.flatMap(AsyncData.getData(model.neighbors), neighbors =>
+              movedNeighbor(neighbors, origin, direction),
+            ),
+            {
+              onNone: () => ({ model }),
+              onSome: origins => ({
+                model: modifyFields(model, {
+                  neighborWork: () => NeighborWork.Saving(),
+                }),
+                commands: [ArrangeNeighbors({ origins })],
+              }),
+            },
+          ),
+    ClickedCheckNeighbors: () =>
+      isNeighborWorkBusy(model.neighborWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              neighborWork: () => NeighborWork.Checking(),
+            }),
+            commands: [CheckNeighbors()],
+          },
+    SucceededUpdateNeighbors: ({ neighbors }) => ({
+      model: withNeighbors(model, neighbors),
+    }),
+    FailedNeighborWork: ({ reason }) => ({
+      model: modifyFields(model, {
+        neighborWork: () => NeighborWork.Failed({ reason }),
+      }),
+    }),
     ClickedSharePublicPage: () =>
       model.publicLink._tag === 'Sharing'
         ? { model }
@@ -503,6 +724,237 @@ const profileFormView = (
               h.span([h.Class('label'), h.AriaLive('polite')], [notice]),
           }),
         ],
+      ),
+    ],
+  )
+}
+
+// NEIGHBORS
+// NOTE: Other Audetic sites the artist links to. Shown on the public page and
+// published for fan apps, which walk these links to discover artists.
+
+const hostOf = (origin: string): string =>
+  URL.canParse(origin) ? new URL(origin).host : origin
+
+const neighborKey = (
+  label: string,
+  glyph: string,
+  isDisabled: boolean,
+  message: Message,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.button(
+    [
+      h.Type('button'),
+      h.Class(
+        'flex size-8 shrink-0 items-center justify-center rounded-md text-ink-faint hover:text-signal disabled:opacity-30 disabled:hover:text-ink-faint',
+      ),
+      h.AriaLabel(label),
+      h.Disabled(isDisabled),
+      h.OnClick(message),
+    ],
+    [glyph],
+  )
+
+const neighborRowView = (
+  neighbor: Neighbor,
+  index: number,
+  count: number,
+  isBusy: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.keyed('li')(
+    neighbor.origin,
+    [h.Class('flex items-center gap-2 py-2')],
+    [
+      h.span(
+        [h.Class('w-5 shrink-0 font-mono text-[10px] text-ink-faint')],
+        [String(index + 1).padStart(2, '0')],
+      ),
+      h.a(
+        [
+          h.Href(neighbor.origin),
+          h.Target('_blank'),
+          h.Rel('noopener'),
+          h.AriaLabel(
+            `${neighbor.name} (${hostOf(neighbor.origin)})${neighbor.listsBack ? ', lists you too' : ''}`,
+          ),
+          h.Class('group flex min-w-0 flex-1 flex-col'),
+        ],
+        [
+          h.span(
+            [h.Class('truncate font-medium group-hover:text-signal')],
+            [neighbor.name],
+          ),
+          h.span(
+            [
+              h.Class(
+                'flex min-w-0 items-center gap-2 font-mono text-[10px] uppercase tracking-[0.15em] text-ink-faint',
+              ),
+            ],
+            [
+              h.span(
+                [h.Class('truncate normal-case')],
+                [hostOf(neighbor.origin)],
+              ),
+              neighbor.listsBack
+                ? h.span(
+                    [
+                      h.Class('shrink-0 text-signal'),
+                      h.Title('Their page lists you too'),
+                    ],
+                    ['↔ Lists you'],
+                  )
+                : h.empty,
+            ],
+          ),
+        ],
+      ),
+      neighborKey(
+        `Move ${neighbor.name} up`,
+        '↑',
+        isBusy || index === 0,
+        Message.ClickedMoveNeighbor({
+          origin: neighbor.origin,
+          direction: 'Up',
+        }),
+        h,
+      ),
+      neighborKey(
+        `Move ${neighbor.name} down`,
+        '↓',
+        isBusy || index === count - 1,
+        Message.ClickedMoveNeighbor({
+          origin: neighbor.origin,
+          direction: 'Down',
+        }),
+        h,
+      ),
+      neighborKey(
+        `Remove ${neighbor.name}`,
+        '✕',
+        isBusy,
+        Message.ClickedRemoveNeighbor({ origin: neighbor.origin }),
+        h,
+      ),
+    ],
+  )
+
+const neighborStatusView = (
+  work: NeighborWork,
+  neighbors: ReadonlyArray<Neighbor>,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const lastChecked = Array.reduce(
+    Array.getSomes(Array.map(neighbors, neighbor => neighbor.maybeVerifiedAt)),
+    Option.none<number>(),
+    (latest, verifiedAt) =>
+      Option.some(
+        Math.max(
+          verifiedAt,
+          Option.getOrElse(latest, () => 0),
+        ),
+      ),
+  )
+  return NeighborWork.match(work, {
+    Failed: ({ reason }) =>
+      h.p([h.Role('alert'), h.Class('text-sm text-signal')], [reason]),
+    Adding: () =>
+      h.p([h.Class('label'), h.AriaLive('polite')], ['Reading their page…']),
+    Saving: () => h.p([h.Class('label'), h.AriaLive('polite')], ['Saving…']),
+    Checking: () =>
+      h.p(
+        [h.Class('label'), h.AriaLive('polite')],
+        ['Checking every neighbor…'],
+      ),
+    Idle: () =>
+      h.p(
+        [h.Class('label'), h.AriaLive('polite')],
+        [
+          Option.match(lastChecked, {
+            onNone: () => `Up to ${MAX_NEIGHBORS} · shown on your public page`,
+            onSome: at => `Checked ${formatDateTime(at)}`,
+          }),
+        ],
+      ),
+  })
+}
+
+const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const isBusy = isNeighborWorkBusy(model.neighborWork)
+  const neighbors = Option.getOrElse(
+    AsyncData.getData(model.neighbors),
+    () => [],
+  )
+  return h.section(
+    [
+      h.Class('panel flex flex-col gap-3 p-4'),
+      h.AriaLabelledBy('neighbors-label'),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-3')],
+        [
+          h.h2([h.Class('label'), h.Id('neighbors-label')], ['Neighbors']),
+          Array.isReadonlyArrayEmpty(neighbors)
+            ? h.empty
+            : h.button(
+                [
+                  h.Type('button'),
+                  h.Class('label hover:text-signal disabled:opacity-40'),
+                  h.Disabled(isBusy),
+                  h.Title('Read every neighbor’s page again'),
+                  h.OnClick(Message.ClickedCheckNeighbors()),
+                ],
+                ['↻ Check'],
+              ),
+        ],
+      ),
+      h.p(
+        [h.Class('text-sm text-ink-soft')],
+        [
+          'Other Audetic sites you love. They’re listed on your public page, and fans exploring in Audetic Tapes can find their way from you to them.',
+        ],
+      ),
+      h.form(
+        [h.Class('flex gap-2'), h.OnSubmit(Message.SubmittedNeighbor())],
+        [
+          h.input([
+            h.Class('field min-w-0 flex-1'),
+            h.Type('text'),
+            h.InputMode('url'),
+            h.Autocomplete('off'),
+            h.Spellcheck(false),
+            h.Placeholder('mara.band or a link to their page'),
+            h.AriaLabel('Address of an Audetic site'),
+            h.Value(model.neighborDraft),
+            h.OnInput(value => Message.ChangedNeighborDraft({ value })),
+          ]),
+          h.button(
+            [
+              h.Type('submit'),
+              h.Class('key key-signal shrink-0'),
+              h.Disabled(isBusy || model.neighborDraft.trim() === ''),
+            ],
+            [model.neighborWork._tag === 'Adding' ? 'Adding…' : 'Add'],
+          ),
+        ],
+      ),
+      neighborStatusView(model.neighborWork, neighbors, h),
+      asyncView(
+        model.neighbors,
+        data =>
+          Array.match(data, {
+            onEmpty: () => h.empty,
+            onNonEmpty: list =>
+              h.ol(
+                [h.Class('divide-y divide-alu-dark')],
+                Array.map(list, (neighbor, index) =>
+                  neighborRowView(neighbor, index, list.length, isBusy, h),
+                ),
+              ),
+          }),
+        h,
       ),
     ],
   )
@@ -849,9 +1301,21 @@ export const view = Submodel.defineView<Model, Message>((model, h): Html =>
             Failed: ({ reason }) =>
               h.p([h.Role('alert'), h.Class('text-signal')], [reason]),
             Editing: ({ name, tagline }) =>
-              profileFormView(model, name, tagline, false, h),
+              h.div(
+                [h.Class('flex flex-col gap-3')],
+                [
+                  profileFormView(model, name, tagline, false, h),
+                  neighborsView(model, h),
+                ],
+              ),
             Saving: ({ name, tagline }) =>
-              profileFormView(model, name, tagline, true, h),
+              h.div(
+                [h.Class('flex flex-col gap-3')],
+                [
+                  profileFormView(model, name, tagline, true, h),
+                  neighborsView(model, h),
+                ],
+              ),
           })
         : model.section === 'Capture'
           ? recorderView(model, h)

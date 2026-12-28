@@ -19,6 +19,7 @@ import {
   formatDuration,
   formatTakeNumber,
 } from '../shared/domain'
+import { evolutionPreview } from '../shared/visibility'
 import { asyncView, dockView, releaseMarkView } from '../ui'
 
 // DOMAIN
@@ -345,6 +346,15 @@ const songRowView = (
                     [h.Class('shrink-0 whitespace-nowrap')],
                     [`${takes.length} TK`],
                   ),
+                  Array.isReadonlyArrayEmpty(evolutionPreview(song, takes))
+                    ? h.empty
+                    : h.span(
+                        [
+                          h.Class('shrink-0 whitespace-nowrap text-signal'),
+                          h.Title('Shares earlier takes in its Evolution'),
+                        ],
+                        ['Evo'],
+                      ),
                   Option.match(maybeAlbumTitle, {
                     onNone: () => h.empty,
                     onSome: title =>

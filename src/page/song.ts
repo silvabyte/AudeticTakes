@@ -8,6 +8,7 @@ import { defineTaggedUnion } from 'foldkit/schema'
 import { modifyFields } from 'foldkit/struct'
 
 import * as Listbox from '@foldkit/ui/listbox'
+import * as Switch from '@foldkit/ui/switch'
 
 import { describeFailure, readAudioDuration, uploadTake, withApi } from '../api'
 import * as Deck from '../deck'
@@ -23,8 +24,10 @@ import { SongChanges } from '../shared/api'
 import {
   Album,
   AlbumId,
+  type EvolutionTake,
   LyricVersion,
   LyricVersionId,
+  MAX_LINER_NOTE_LENGTH,
   ReleaseStatus,
   Song,
   SongDetail,
@@ -35,6 +38,7 @@ import {
   formatTakeNumber,
   releaseStatuses,
 } from '../shared/domain'
+import { evolutionPreview } from '../shared/visibility'
 import {
   canShareFile,
   prepareTakeFile,
@@ -44,6 +48,7 @@ import {
 import {
   asyncView,
   dockView,
+  formatDate,
   formatDateTime,
   formatFileSize,
   releaseStatusLabel,
@@ -54,7 +59,7 @@ import { takeTrack } from './library'
 
 const SongDetailData = AsyncData.Schema(SongDetail, Schema.String)
 
-export const Tab = Schema.Literals(['Takes', 'Lyrics'])
+export const Tab = Schema.Literals(['Takes', 'Lyrics', 'Evolution'])
 export type Tab = typeof Tab.Type
 
 export const TitleEditor = defineTaggedUnion({
@@ -141,6 +146,9 @@ export const Message = defineMessageUnion({
   ClickedPlayTake: { takeId: TakeId },
   ClickedPlayAll: {},
   ChangedTakeLabel: { takeId: TakeId, value: Schema.String },
+  ToggledTakeShared: { takeId: TakeId, isShared: Schema.Boolean },
+  ChangedLinerNote: { takeId: TakeId, value: Schema.String },
+  ClickedPlayEvolution: {},
   ClickedDeleteTake: { takeId: TakeId },
   ClickedDownloadTake: { takeId: TakeId },
   SucceededPrepareTakeFile: {
@@ -252,6 +260,33 @@ const LabelTake = Command.define('LabelTake', {
       client.studio.updateTake({
         params: { takeId },
         payload: { maybeLabel: Option.some(label) },
+      }),
+    ).pipe(
+      Effect.map(take => Message.SucceededUpdateTake({ take })),
+      Effect.catch(failAction),
+    ),
+})
+
+export const ShareTake = Command.define('ShareTake', {
+  args: { takeId: TakeId, isShared: Schema.Boolean },
+  messages: [Message.SucceededUpdateTake, Message.FailedAction],
+  execute: ({ takeId, isShared }) =>
+    withApi(client =>
+      client.studio.updateTake({ params: { takeId }, payload: { isShared } }),
+    ).pipe(
+      Effect.map(take => Message.SucceededUpdateTake({ take })),
+      Effect.catch(failAction),
+    ),
+})
+
+export const SaveLinerNote = Command.define('SaveLinerNote', {
+  args: { takeId: TakeId, note: Schema.String },
+  messages: [Message.SucceededUpdateTake, Message.FailedAction],
+  execute: ({ takeId, note }) =>
+    withApi(client =>
+      client.studio.updateTake({
+        params: { takeId },
+        payload: { maybeLinerNote: Option.some(note) },
       }),
     ).pipe(
       Effect.map(take => Message.SucceededUpdateTake({ take })),
@@ -461,6 +496,15 @@ const songChange = (model: Model, changes: SongChanges): UpdateReturn => ({
 
 const queueOf = (detail: SongDetail): ReadonlyArray<Track> =>
   Array.map(detail.takes, take => takeTrack(detail.song, take))
+
+// The takes fans hear in this song's Evolution (or will, once it is
+// released), oldest first.
+const evolutionTakes = (detail: SongDetail): ReadonlyArray<Take> =>
+  Array.getSomes(
+    Array.map(evolutionPreview(detail.song, detail.takes), ({ takeId }) =>
+      Array.findFirst(detail.takes, take => take.id === takeId),
+    ),
+  )
 
 const playFrom = (
   model: Model,
@@ -720,6 +764,35 @@ export const update = (model: Model, message: Message): UpdateReturn =>
       model,
       commands: [LabelTake({ takeId, label: value })],
     }),
+
+    ToggledTakeShared: ({ takeId, isShared }) => ({
+      model: modifyFields(model, { maybeError: () => Option.none() }),
+      commands: [ShareTake({ takeId, isShared })],
+    }),
+
+    ChangedLinerNote: ({ takeId, value }) => ({
+      model: modifyFields(model, { maybeError: () => Option.none() }),
+      commands: [SaveLinerNote({ takeId, note: value })],
+    }),
+
+    ClickedPlayEvolution: () =>
+      Option.match(AsyncData.getData(model.detail), {
+        onNone: () => ({ model }),
+        onSome: detail => {
+          const queue = Array.map(evolutionTakes(detail), take =>
+            takeTrack(detail.song, take),
+          )
+          return Array.isReadonlyArrayEmpty(queue)
+            ? { model }
+            : {
+                model,
+                outMessage: OutMessage.RequestedPlayback({
+                  queue,
+                  startIndex: 0,
+                }),
+              }
+        },
+      }),
 
     ClickedDeleteTake: ({ takeId }) => ({
       model: modifyFields(model, {
@@ -1499,7 +1572,15 @@ const takeView = (
                 [
                   isPrimary
                     ? h.span([h.Class('text-signal')], ['Primary · '])
-                    : h.empty,
+                    : Option.isSome(take.maybeSharedAt)
+                      ? h.span(
+                          [
+                            h.Class('text-signal'),
+                            h.Title('Shared in this song’s Evolution'),
+                          ],
+                          ['Evo · '],
+                        )
+                      : h.empty,
                   `${Option.match(take.maybeDurationMs, { onNone: () => '--:--', onSome: formatDuration })} · ${take.source === 'Recording' ? 'Rec' : 'Upload'} · ${formatDateTime(take.createdAt)}`,
                 ],
               ),
@@ -1862,26 +1943,29 @@ const tabsView = (
   detail: SongDetail,
   h: HtmlBuilder<Message>,
 ): Html => {
+  const evolutionCount = evolutionPreview(detail.song, detail.takes).length
   const counts: Record<Tab, string> = {
     Takes: `${detail.takes.length}`,
     Lyrics:
       detail.lyricVersions.length === 0
         ? '—'
         : `v${detail.lyricVersions.length}`,
+    Evolution: evolutionCount === 0 ? 'off' : `${evolutionCount}`,
   }
   return h.div(
     [
-      h.Class('grid grid-cols-2 gap-1 rounded-xl border border-alu-dark p-1'),
+      h.Class('grid grid-cols-3 gap-1 rounded-xl border border-alu-dark p-1'),
       h.Role('tablist'),
     ],
-    Array.map(['Takes', 'Lyrics'] as const, tab =>
+    Array.map(['Takes', 'Lyrics', 'Evolution'] as const, tab =>
       h.button(
         [
           h.Type('button'),
           h.Role('tab'),
           h.AriaSelected(model.tab === tab),
+          h.AriaLabel(`${tab} ${counts[tab]}`),
           h.Class(
-            `flex items-center justify-center gap-2 rounded-lg py-2 font-mono text-[11px] uppercase tracking-[0.2em] ${
+            `flex min-w-0 items-center justify-center gap-1.5 rounded-lg py-2 font-mono text-[11px] uppercase tracking-[0.12em] sm:gap-2 sm:tracking-[0.2em] ${
               model.tab === tab
                 ? 'bg-ink text-lcd-ink'
                 : 'text-ink-soft hover:text-ink'
@@ -1889,11 +1973,278 @@ const tabsView = (
           ),
           h.OnClick(Message.SelectedTab({ tab })),
         ],
-        [tab, h.span([h.Class('opacity-60')], [counts[tab]])],
+        [
+          h.span([h.Class('truncate')], [tab]),
+          h.span([h.Class('opacity-60')], [counts[tab]]),
+        ],
       ),
     ),
   )
 }
+
+// EVOLUTION
+// NOTE: The artist chooses, take by take, which earlier recordings fans may
+// hear. The panel up top previews exactly what fans hear, using the same
+// rule the Worker serves by (src/shared/visibility.ts).
+
+const evolutionPathView = (
+  preview: ReadonlyArray<EvolutionTake>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.ol(
+    [
+      h.Class(
+        'flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-xs tracking-[0.12em]',
+      ),
+      h.AriaLabel('Fans hear these takes, in this order'),
+    ],
+    Array.map(preview, (take, index) =>
+      h.keyed('li')(
+        take.takeId,
+        [h.Class('flex items-center gap-1.5')],
+        [
+          index === 0
+            ? h.empty
+            : h.span([h.Class('text-lcd-dim'), h.AriaHidden(true)], ['→']),
+          h.span(
+            [h.Class(take.isPrimary ? 'text-signal' : '')],
+            [`${formatTakeNumber(take.number)}${take.isPrimary ? ' ★' : ''}`],
+          ),
+        ],
+      ),
+    ),
+  )
+
+const evolutionSummaryView = (
+  song: Song,
+  preview: ReadonlyArray<EvolutionTake>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Array.match(preview, {
+    onEmpty: () =>
+      h.section(
+        [h.Class('panel flex flex-col gap-2 px-4 py-3 text-sm')],
+        [
+          h.h2([h.Class('label')], ['Evolution is off']),
+          h.p(
+            [h.Class('text-ink-soft')],
+            [
+              'Share earlier takes and fans can hear how this song grew, from the first idea to the take they know. They see each take’s number, date and liner note, never your labels, and can play shared takes but not download them.',
+            ],
+          ),
+        ],
+      ),
+    onNonEmpty: takes =>
+      h.section(
+        [h.Class('lcd flex flex-col gap-2 p-4'), h.AriaLive('polite')],
+        [
+          h.div(
+            [
+              h.Class(
+                'flex items-center justify-between gap-3 text-[11px] uppercase tracking-[0.2em]',
+              ),
+            ],
+            [
+              h.span(
+                [h.Class('text-lcd-dim')],
+                [song.status === 'Released' ? 'Fans hear' : 'Fans will hear'],
+              ),
+              h.span(
+                [
+                  h.Class(
+                    song.status === 'Released' ? 'text-signal' : 'text-lcd-dim',
+                  ),
+                ],
+                [song.status === 'Released' ? '● Live' : '○ Not yet'],
+              ),
+            ],
+          ),
+          evolutionPathView(takes, h),
+          song.status === 'Released'
+            ? h.empty
+            : h.p(
+                [h.Class('text-xs opacity-70')],
+                [
+                  `Nothing is public until the song is Released. It is ${releaseStatusLabel(song.status)} now.`,
+                ],
+              ),
+        ],
+      ),
+  })
+
+const shareSwitchView = (
+  take: Take,
+  takeName: string,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Switch.view(
+    {
+      id: `share-${take.id}`,
+      isChecked: Option.isSome(take.maybeSharedAt),
+      onToggle: isShared =>
+        Message.ToggledTakeShared({ takeId: take.id, isShared }),
+      toView: attributes =>
+        h.div(
+          [h.Class('flex shrink-0 items-center gap-2')],
+          [
+            h.span(
+              [...attributes.label, h.Class('sr-only')],
+              [`Share ${takeName} in Evolution`],
+            ),
+            h.button(
+              [
+                ...attributes.button,
+                h.Title('Share this take with fans when the song is released'),
+                h.Class(
+                  'group relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-alu-dark bg-alu-dark/40 transition-colors aria-checked:border-signal aria-checked:bg-signal',
+                ),
+              ],
+              [
+                h.span([
+                  h.Class(
+                    'size-5 translate-x-0.5 rounded-full bg-alu-light shadow transition-transform group-aria-checked:translate-x-[1.35rem]',
+                  ),
+                  h.AriaHidden(true),
+                ]),
+              ],
+            ),
+          ],
+        ),
+    },
+    h,
+  )
+
+const linerNoteView = (
+  take: Take,
+  takeName: string,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.textarea([
+    h.Class(
+      'field min-h-0 resize-none py-1.5 text-sm leading-snug placeholder:text-ink-faint',
+    ),
+    h.Rows(2),
+    h.Placeholder('Liner note fans read (optional)'),
+    h.AriaLabel(`Liner note for ${takeName}, shown to fans`),
+    h.Value(Option.getOrElse(take.maybeLinerNote, () => '')),
+    h.OnChange(value => Message.ChangedLinerNote({ takeId: take.id, value })),
+  ])
+
+const evolutionTakeView = (
+  song: Song,
+  take: Take,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const isPrimary = Option.contains(song.maybePrimaryTakeId, take.id)
+  const isHeard = isPrimary || Option.isSome(take.maybeSharedAt)
+  const takeName = formatTakeNumber(take.number)
+  return h.keyed('li')(
+    take.id,
+    [h.Class('flex flex-col gap-2 py-3')],
+    [
+      h.div(
+        [h.Class('flex items-center gap-3')],
+        [
+          h.button(
+            [
+              h.Type('button'),
+              h.Class(
+                `key size-9 min-h-0 shrink-0 px-0 text-xs ${isHeard ? 'key-signal' : ''}`,
+              ),
+              h.AriaLabel(`Play ${takeName}`),
+              h.OnClick(Message.ClickedPlayTake({ takeId: take.id })),
+            ],
+            ['▶'],
+          ),
+          h.div(
+            [h.Class('flex min-w-0 flex-1 flex-col')],
+            [
+              h.span(
+                [
+                  h.Class(
+                    'font-mono text-xs tracking-[0.15em] whitespace-nowrap',
+                  ),
+                ],
+                [takeName],
+              ),
+              h.span(
+                [
+                  h.Class(
+                    'truncate font-mono text-[10px] uppercase tracking-[0.15em] text-ink-faint',
+                  ),
+                ],
+                [
+                  `${formatDate(take.createdAt)} · ${Option.match(take.maybeDurationMs, { onNone: () => '--:--', onSome: formatDuration })}`,
+                  ...Option.match(take.maybeLabel, {
+                    onNone: () => [],
+                    onSome: label => [
+                      h.span(
+                        [
+                          h.Class('normal-case tracking-normal'),
+                          h.Title('Your label stays private'),
+                        ],
+                        [` · ${label} (private)`],
+                      ),
+                    ],
+                  }),
+                ],
+              ),
+            ],
+          ),
+          isPrimary
+            ? h.span(
+                [
+                  h.Class(
+                    'shrink-0 font-mono text-[10px] uppercase tracking-[0.15em] text-signal',
+                  ),
+                  h.Title('Fans always hear the primary take once released'),
+                ],
+                ['★ Primary'],
+              )
+            : shareSwitchView(take, takeName, h),
+        ],
+      ),
+      isHeard ? linerNoteView(take, takeName, h) : h.empty,
+    ],
+  )
+}
+
+const evolutionView = (detail: SongDetail, h: HtmlBuilder<Message>): Html =>
+  h.div(
+    [h.Class('flex flex-col gap-2')],
+    [
+      evolutionSummaryView(
+        detail.song,
+        evolutionPreview(detail.song, detail.takes),
+        h,
+      ),
+      Array.match(detail.takes, {
+        onEmpty: () =>
+          h.p(
+            [h.Class('label py-10 text-center')],
+            ['No takes yet. Record one below.'],
+          ),
+        onNonEmpty: takes =>
+          h.section(
+            [h.Class('panel px-3 py-1'), h.AriaLabel('Takes to share')],
+            [
+              h.ol(
+                [h.Class('divide-y divide-alu-dark')],
+                Array.map(takes, take =>
+                  evolutionTakeView(detail.song, take, h),
+                ),
+              ),
+            ],
+          ),
+      }),
+      h.p(
+        [h.Class('label px-1')],
+        [
+          `Liner notes are public, up to ${MAX_LINER_NOTE_LENGTH} characters. Labels never leave the studio.`,
+        ],
+      ),
+    ],
+  )
 
 const errorView = (model: Model, h: HtmlBuilder<Message>): Html =>
   Option.match(model.maybeError, {
@@ -2000,6 +2351,22 @@ const dockActionsView = (
       ],
     })
   }
+  if (
+    model.tab === 'Evolution' &&
+    !isPlayerActive &&
+    Array.isReadonlyArrayNonEmpty(evolutionPreview(detail.song, detail.takes))
+  ) {
+    return [
+      h.button(
+        [
+          h.Type('button'),
+          h.Class('key key-signal h-12 flex-1 text-sm'),
+          h.OnClick(Message.ClickedPlayEvolution()),
+        ],
+        ['▶ Play Evolution'],
+      ),
+    ]
+  }
   return [
     h.a(
       [
@@ -2048,7 +2415,9 @@ const detailView = (
       tabsView(model, detail, h),
       model.tab === 'Takes'
         ? takesView(model, detail, h)
-        : lyricsView(model, detail, h),
+        : model.tab === 'Lyrics'
+          ? lyricsView(model, detail, h)
+          : evolutionView(detail, h),
       h.div(
         [h.Class('flex flex-col pt-2')],
         [
