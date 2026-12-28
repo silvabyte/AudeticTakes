@@ -49,6 +49,14 @@ export const collectSongUrl = (
   songId: string,
 ): string => collectUrl(tapesUrl, { site: siteOrigin, song: songId })
 
+// Opens Tapes on a song's Evolution tape, ready to collect it.
+export const collectEvolutionUrl = (
+  tapesUrl: string,
+  siteOrigin: string,
+  songId: string,
+): string =>
+  collectUrl(tapesUrl, { site: siteOrigin, song: songId, tape: 'evolution' })
+
 // Narrows a site's collect link (as a catalog's `maybeCollectUrl` gives it)
 // to one of its songs.
 export const collectSongUrlFrom = (
@@ -59,3 +67,17 @@ export const collectSongUrlFrom = (
   url.searchParams.set('song', songId)
   return url.href
 }
+
+// Narrows a site's collect link to one song's Evolution tape.
+export const collectEvolutionUrlFrom = (
+  siteCollectUrl: string,
+  songId: string,
+): string => {
+  const url = new URL(collectSongUrlFrom(siteCollectUrl, songId))
+  url.searchParams.set('tape', 'evolution')
+  return url.href
+}
+
+// Where a site's manifest is.
+export const manifestUrl = (siteOrigin: string): string =>
+  new URL(manifestPath, siteOrigin).href

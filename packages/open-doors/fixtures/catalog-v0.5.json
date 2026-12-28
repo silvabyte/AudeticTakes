@@ -1,0 +1,57 @@
+{
+  "profile": { "name": "The Wrens", "tagline": "Songs from the harbour" },
+  "albums": [
+    {
+      "album": {
+        "id": "album-1",
+        "title": "Tidelines",
+        "createdAt": 1766000000000
+      },
+      "tracks": [
+        {
+          "_tag": "Playable",
+          "songId": "song-1",
+          "takeId": "take-3",
+          "title": "Harbor Lights",
+          "maybeDurationMs": 184000,
+          "maybeReleasedAt": 1766500000000,
+          "evolution": [
+            {
+              "takeId": "take-1",
+              "number": 1,
+              "recordedAt": 1765000000000,
+              "maybeDurationMs": 95000,
+              "maybeLinerNote": "Voice memo on the ferry, first verse only.",
+              "isPrimary": false
+            },
+            {
+              "takeId": "take-3",
+              "number": 3,
+              "recordedAt": 1766400000000,
+              "maybeDurationMs": 184000,
+              "maybeLinerNote": null,
+              "isPrimary": true
+            }
+          ]
+        },
+        { "_tag": "ComingSoon", "songId": "song-2", "title": "Undertow" }
+      ]
+    }
+  ],
+  "singles": [
+    {
+      "_tag": "Playable",
+      "songId": "song-3",
+      "takeId": "take-7",
+      "title": "Sea Glass Heart",
+      "maybeDurationMs": null,
+      "maybeReleasedAt": null,
+      "evolution": []
+    }
+  ],
+  "maybeCollectUrl": "https://tapes.audetic.link/c?site=https%3A%2F%2Fwrens.example",
+  "neighbors": [
+    { "origin": "https://mara.band", "name": "Mara" },
+    { "origin": "https://lowtide.workers.dev", "name": "Low Tide" }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "@audetic/open-doors",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The public Open Doors contract between Audetic Takes sites and the apps that read them, such as Audetic Tapes: manifest, catalog, feed and link schemas, with fixtures.",
   "type": "module",
   "license": "MIT",

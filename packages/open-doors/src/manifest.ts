@@ -6,15 +6,10 @@
 
 import { Schema } from 'effect'
 
+import { Neighbor } from './neighbors'
 import { SOFTWARE_NAME } from './paths'
 
 export const MANIFEST_VERSION = 1
-
-export const Neighbor = Schema.Struct({
-  origin: Schema.String,
-  name: Schema.String,
-})
-export type Neighbor = typeof Neighbor.Type
 
 export const Software = Schema.Struct({
   name: Schema.String,
@@ -31,8 +26,12 @@ export const Manifest = Schema.Struct({
   // Absolute URLs.
   catalog: Schema.String,
   feed: Schema.String,
+  // Other Audetic sites the artist links to, in the artist's order (Takes
+  // v0.5 and later; always empty before). See ./neighbors.ts.
   neighbors: Schema.Array(Neighbor),
-  // Whether any song shares takes beyond its primary (Takes v0.5 and later).
+  // Whether any released song shares takes beyond its primary in its
+  // Evolution (Takes v0.5 and later; always false before). The catalog's
+  // Playable tracks then carry `evolution`.
   evolution: Schema.Boolean,
   software: Software,
 })
