@@ -783,30 +783,28 @@ const neighborRowView = (
         ],
         [
           h.span(
-            [h.Class('truncate font-medium group-hover:text-signal')],
-            [neighbor.name],
-          ),
-          h.span(
-            [
-              h.Class(
-                'flex min-w-0 items-center gap-2 font-mono text-[10px] uppercase tracking-[0.15em] text-ink-faint',
-              ),
-            ],
+            [h.Class('flex min-w-0 items-baseline gap-2')],
             [
               h.span(
-                [h.Class('truncate normal-case')],
-                [hostOf(neighbor.origin)],
+                [h.Class('truncate font-medium group-hover:text-signal')],
+                [neighbor.name],
               ),
               neighbor.listsBack
                 ? h.span(
                     [
-                      h.Class('shrink-0 text-signal'),
+                      h.Class(
+                        'shrink-0 font-mono text-[10px] uppercase tracking-[0.15em] text-signal',
+                      ),
                       h.Title('Their page lists you too'),
                     ],
                     ['↔ Lists you'],
                   )
                 : h.empty,
             ],
+          ),
+          h.span(
+            [h.Class('truncate font-mono text-[10px] text-ink-faint')],
+            [hostOf(neighbor.origin)],
           ),
         ],
       ),
@@ -925,7 +923,7 @@ const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
             h.InputMode('url'),
             h.Autocomplete('off'),
             h.Spellcheck(false),
-            h.Placeholder('mara.band or a link to their page'),
+            h.Placeholder('Address, like mara.band'),
             h.AriaLabel('Address of an Audetic site'),
             h.Value(model.neighborDraft),
             h.OnInput(value => Message.ChangedNeighborDraft({ value })),
