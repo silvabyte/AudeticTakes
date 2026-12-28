@@ -54,11 +54,8 @@ const jsonResponse = (body: unknown, status = 200) =>
     headers: { 'content-type': 'application/json' },
   })
 
-const redirectedTo = (url: string, body: unknown): Response => {
-  const response = jsonResponse(body)
-  Object.defineProperty(response, 'url', { value: url })
-  return response
-}
+const redirectTo = (location: string, status = 302): Response =>
+  new Response(null, { status, headers: { location } })
 
 let site: Site
 let artistCookie: string
@@ -143,10 +140,7 @@ describe('adding a neighbor', () => {
 
   it('keeps the address a site redirected to', async () => {
     remote['https://old.example'] = () =>
-      redirectedTo(
-        'https://kelp.example/.well-known/audetic.json',
-        manifestOf('https://kelp.example', 'Kelp'),
-      )
+      redirectTo('https://kelp.example/.well-known/audetic.json')
     const response = await add('old.example')
     expect(await response.json()).toMatchObject({
       origin: 'https://kelp.example',
@@ -192,11 +186,71 @@ describe('adding a neighbor', () => {
   it('refuses a site that redirects to one that is already a neighbor', async () => {
     await add('kelp.example')
     remote['https://old.example'] = () =>
-      redirectedTo(
-        'https://kelp.example/.well-known/audetic.json',
-        manifestOf('https://kelp.example', 'Kelp'),
-      )
+      redirectTo('https://kelp.example/.well-known/audetic.json')
     expect((await add('old.example')).status).toBe(409)
+  })
+
+  it('follows a short chain of redirects, but not a long one or a loop', async () => {
+    // Three hops, the most it follows: a → b → b/moved (relative) → kelp.
+    remote['https://a.example'] = () =>
+      redirectTo('https://b.example/.well-known/audetic.json', 301)
+    remote['https://b.example'] = () =>
+      fetched.at(-1) === 'https://b.example/moved'
+        ? redirectTo('https://kelp.example/.well-known/audetic.json', 307)
+        : redirectTo('/moved', 308)
+    expect(await (await add('a.example')).json()).toMatchObject({
+      origin: 'https://kelp.example',
+    })
+
+    remote['https://loop.example'] = () =>
+      redirectTo('https://loop.example/.well-known/audetic.json')
+    fetched = []
+    const loop = await add('loop.example')
+    expect(loop.status).toBe(422)
+    expect(fetched).toHaveLength(4)
+  })
+
+  it('refuses a redirect to anything but a web address', async () => {
+    remote['https://odd.example'] = () => redirectTo('file:///etc/passwd')
+    expect((await add('odd.example')).status).toBe(422)
+  })
+
+  it('refuses a site that redirects to this very site', async () => {
+    remote['https://alias.example'] = () =>
+      redirectTo(`${SITE_ORIGIN}/.well-known/audetic.json`)
+    remote[SITE_ORIGIN] = manifestOf(SITE_ORIGIN, 'The Wrens')
+    expect((await add('alias.example')).status).toBe(422)
+    expect(await origins()).toEqual([])
+  })
+
+  it('keeps a neighbor’s name to one short, plain line', async () => {
+    remote['https://loud.example'] = {
+      ...manifestOf('https://loud.example', ''),
+      name: `  Loud\u202E\u0000 ${'!'.repeat(500)}\n`,
+    }
+    const neighbor = Schema.decodeUnknownSync(Neighbor)(
+      await (await add('loud.example')).json(),
+    )
+    expect(neighbor.name.startsWith('Loud !!!')).toBe(true)
+    expect([...neighbor.name]).toHaveLength(100)
+    expect(neighbor.name).not.toMatch(/[\u0000-\u001f\u202e]/)
+
+    remote['https://blank.example'] = {
+      ...manifestOf('https://blank.example', ''),
+      name: '\u0000 \u2066',
+    }
+    expect(await (await add('blank.example')).json()).toMatchObject({
+      name: 'https://blank.example',
+    })
+  })
+
+  it('adds a site once when it is added twice at the same time', async () => {
+    const statuses = await Promise.all([
+      add('mara.band'),
+      add('mara.band'),
+    ]).then(responses => responses.map(response => response.status).sort())
+    expect(statuses).toEqual([200, 409])
+    expect(await origins()).toEqual(['https://mara.band'])
   })
 
   it(`stops at ${MAX_NEIGHBORS}`, async () => {
@@ -354,5 +408,40 @@ describe('checking neighbors', () => {
         () => 'refused',
       )
     expect(result).toBe('refused')
+  })
+
+  it('stops reading a manifest that never ends', async () => {
+    const pulled = { bytes: 0 }
+    remote['https://endless.example'] = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull: controller => {
+            pulled.bytes += 16 * 1024
+            controller.enqueue(new Uint8Array(16 * 1024).fill(32))
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      )
+    const result = await site
+      .run(Studio.readManifest('https://endless.example'))
+      .then(
+        () => 'read',
+        () => 'refused',
+      )
+    expect(result).toBe('refused')
+    expect(pulled.bytes).toBeLessThan(256 * 1024)
+  })
+
+  it('caps the names it picks up on a check too', async () => {
+    await add('mara.band')
+    remote['https://mara.band'] = {
+      ...manifestOf('https://mara.band', ''),
+      name: 'M'.repeat(5000),
+    }
+    await api('/neighbors/check', 'POST')
+    const manifest = decodeManifest(
+      await (await site.fetchPath('/.well-known/audetic.json')).json(),
+    )
+    expect(manifest.neighbors[0]?.name).toHaveLength(100)
   })
 })

@@ -113,9 +113,8 @@ export const Message = defineMessageUnion({
   FailedLoadNeighbors: { reason: Schema.String },
   ChangedNeighborDraft: { value: Schema.String },
   SubmittedNeighbor: {},
-  SucceededAddNeighbor: { neighbor: Neighbor },
+  SucceededAddNeighbor: { neighbors: Schema.Array(Neighbor) },
   ClickedRemoveNeighbor: { origin: Schema.String },
-  SucceededRemoveNeighbor: { origin: Schema.String },
   ClickedMoveNeighbor: { origin: Schema.String, direction: Direction },
   ClickedCheckNeighbors: {},
   SucceededUpdateNeighbors: { neighbors: Schema.Array(Neighbor) },
@@ -227,22 +226,34 @@ export const LoadNeighbors = Command.define('LoadNeighbors', {
   ),
 })
 
+// NOTE: Adding and removing answer with the whole list read back from the
+// Worker, so the panel shows what is stored even if it never loaded the list.
 export const AddNeighbor = Command.define('AddNeighbor', {
   args: { url: Schema.String },
   messages: [Message.SucceededAddNeighbor, Message.FailedNeighborWork],
   execute: ({ url }) =>
-    withApi(client => client.studio.addNeighbor({ payload: { url } })).pipe(
-      Effect.map(neighbor => Message.SucceededAddNeighbor({ neighbor })),
+    withApi(client =>
+      Effect.andThen(
+        client.studio.addNeighbor({ payload: { url } }),
+        client.studio.neighbors(),
+      ),
+    ).pipe(
+      Effect.map(neighbors => Message.SucceededAddNeighbor({ neighbors })),
       Effect.catch(failNeighborWork),
     ),
 })
 
 export const RemoveNeighbor = Command.define('RemoveNeighbor', {
   args: { origin: Schema.String },
-  messages: [Message.SucceededRemoveNeighbor, Message.FailedNeighborWork],
+  messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
   execute: ({ origin }) =>
-    withApi(client => client.studio.removeNeighbor({ query: { origin } })).pipe(
-      Effect.as(Message.SucceededRemoveNeighbor({ origin })),
+    withApi(client =>
+      Effect.andThen(
+        client.studio.removeNeighbor({ query: { origin } }),
+        client.studio.neighbors(),
+      ),
+    ).pipe(
+      Effect.map(neighbors => Message.SucceededUpdateNeighbors({ neighbors })),
       Effect.catch(failNeighborWork),
     ),
 })
@@ -536,8 +547,11 @@ export const update = (model: Model, message: Message) =>
         fans: () => FansData.Failure({ error: reason }),
       }),
     }),
+    // NOTE: Leaves neighborWork alone: an add or check may be in flight.
     SucceededLoadNeighbors: ({ neighbors }) => ({
-      model: withNeighbors(model, neighbors),
+      model: modifyFields(model, {
+        neighbors: () => NeighborsData.Success({ data: neighbors }),
+      }),
     }),
     FailedLoadNeighbors: ({ reason }) => ({
       model: modifyFields(model, {
@@ -562,17 +576,9 @@ export const update = (model: Model, message: Message) =>
             commands: [AddNeighbor({ url })],
           }
     },
-    SucceededAddNeighbor: ({ neighbor }) => ({
-      model: modifyFields(model, {
-        neighbors: neighbors =>
-          NeighborsData.Success({
-            data: [
-              ...Option.getOrElse(AsyncData.getData(neighbors), () => []),
-              neighbor,
-            ],
-          }),
+    SucceededAddNeighbor: ({ neighbors }) => ({
+      model: modifyFields(withNeighbors(model, neighbors), {
         neighborDraft: () => '',
-        neighborWork: () => NeighborWork.Idle(),
       }),
     }),
     ClickedRemoveNeighbor: ({ origin }) =>
@@ -584,16 +590,6 @@ export const update = (model: Model, message: Message) =>
             }),
             commands: [RemoveNeighbor({ origin })],
           },
-    SucceededRemoveNeighbor: ({ origin }) =>
-      Option.match(AsyncData.getData(model.neighbors), {
-        onNone: () => ({ model }),
-        onSome: neighbors => ({
-          model: withNeighbors(
-            model,
-            Array.filter(neighbors, neighbor => neighbor.origin !== origin),
-          ),
-        }),
-      }),
     ClickedMoveNeighbor: ({ origin, direction }) =>
       isNeighborWorkBusy(model.neighborWork)
         ? { model }

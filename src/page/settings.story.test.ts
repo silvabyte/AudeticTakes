@@ -201,7 +201,7 @@ describe('setup neighbors', () => {
       }),
       Command.resolve(
         AddNeighbor,
-        Message.SucceededAddNeighbor({ neighbor: lowTide }),
+        Message.SucceededAddNeighbor({ neighbors: [mara, lowTide] }),
       ),
       model(added => {
         expect(added.neighborDraft).toBe('')
@@ -237,6 +237,44 @@ describe('setup neighbors', () => {
       model(typing => {
         expect(typing.neighborWork).toEqual(NeighborWork.Idle())
       }),
+    )
+  })
+
+  test('adding before the list has loaded shows the whole stored list', () => {
+    story(
+      update,
+      given(
+        update(init().model, Message.FailedLoadNeighbors({ reason: 'offline' }))
+          .model,
+      ),
+      message(Message.ChangedNeighborDraft({ value: 'kelp.example' })),
+      message(Message.SubmittedNeighbor()),
+      Command.resolve(
+        AddNeighbor,
+        Message.SucceededAddNeighbor({ neighbors: [mara, kelp] }),
+      ),
+      model(added => {
+        expect(AsyncData.getData(added.neighbors)).toEqual(
+          Option.some([mara, kelp]),
+        )
+        expect(added.neighborWork).toEqual(NeighborWork.Idle())
+      }),
+    )
+  })
+
+  test('the list arriving mid-add doesn’t cut the add short', () => {
+    const typed = update(
+      init().model,
+      Message.ChangedNeighborDraft({ value: 'kelp.example' }),
+    ).model
+    const adding = update(typed, Message.SubmittedNeighbor()).model
+    const loaded = update(
+      adding,
+      Message.SucceededLoadNeighbors({ neighbors: [mara] }),
+    ).model
+    expect(loaded.neighborWork).toEqual(NeighborWork.Adding())
+    expect(update(loaded, Message.SubmittedNeighbor()).commands ?? []).toEqual(
+      [],
     )
   })
 
@@ -279,7 +317,7 @@ describe('setup neighbors', () => {
       message(Message.ClickedRemoveNeighbor({ origin: mara.origin })),
       Command.resolve(
         RemoveNeighbor,
-        Message.SucceededRemoveNeighbor({ origin: mara.origin }),
+        Message.SucceededUpdateNeighbors({ neighbors: [lowTide] }),
       ),
       model(removed => {
         expect(AsyncData.getData(removed.neighbors)).toEqual(

@@ -442,8 +442,8 @@ const make = Effect.gen(function* () {
       Effect.map(rows => Option.map(Array.head(rows), toTake)),
     )
 
-  // NOTE: Sharing again keeps the first share time, so the Evolution of a
-  // song doesn't reshuffle when an artist toggles a take off and on.
+  // NOTE: Sharing a take that is already shared keeps its share time, so
+  // `maybeSharedAt` says since when it has been public. Unsharing clears it.
   const shareTake = (takeId: TakeId, isShared: boolean) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
@@ -728,22 +728,26 @@ const make = Effect.gen(function* () {
       Effect.map(Array.map(toNeighbor)),
     )
 
-  const addNeighbor = (origin: string, check: NeighborCheck) =>
+  // Adds the neighbor at the end of the list, or returns None when it is
+  // already listed or the list already holds `max`. Both are checked in the
+  // one statement, so two adds at once can't slip past either.
+  const addNeighbor = (origin: string, check: NeighborCheck, max: number) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const rows = yield* sql<NeighborRow>`
         INSERT INTO neighbors (origin, name, position, added_at, verified_at, lists_back)
-        VALUES (
+        SELECT
           ${origin},
           ${check.name},
           (SELECT COALESCE(MAX(position), 0) + 1 FROM neighbors),
           ${now},
           ${check.verifiedAt},
           ${check.listsBack ? 1 : 0}
-        )
+        WHERE (SELECT COUNT(*) FROM neighbors) < ${max}
+        ON CONFLICT (origin) DO NOTHING
         RETURNING *
       `.pipe(orDie)
-      return toNeighbor(rows[0]!)
+      return Option.map(Array.head(rows), toNeighbor)
     })
 
   const recordNeighborCheck = (origin: string, check: NeighborCheck) =>
@@ -760,14 +764,18 @@ const make = Effect.gen(function* () {
       DELETE FROM neighbors WHERE origin = ${origin} RETURNING origin
     `.pipe(orDie, Effect.map(Array.isReadonlyArrayNonEmpty))
 
-  // `origins` lists every neighbor once, in the new order.
-  const arrangeNeighbors = (origins: ReadonlyArray<string>) =>
-    Effect.forEach(
-      origins,
-      (origin, index) =>
-        sql`UPDATE neighbors SET position = ${index + 1} WHERE origin = ${origin}`,
-      { discard: true },
-    ).pipe(orDie)
+  // `origins` lists every neighbor once, in the new order. One statement,
+  // so the list is never left half reordered.
+  const arrangeNeighbors = (origins: ReadonlyArray<string>) => {
+    const order = JSON.stringify(origins)
+    return sql`
+      UPDATE neighbors SET position = (
+        SELECT CAST(key AS INTEGER) + 1 FROM json_each(${order})
+        WHERE value = neighbors.origin
+      )
+      WHERE origin IN (SELECT value FROM json_each(${order}))
+    `.pipe(orDie, Effect.asVoid)
+  }
 
   // Returns the stored value for `key`, storing `makeInitial()` first when
   // there is none. Concurrent first calls agree on whichever value won.

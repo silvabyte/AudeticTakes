@@ -2124,6 +2124,7 @@ const linerNoteView = (
       'field min-h-0 resize-none py-1.5 text-sm leading-snug placeholder:text-ink-faint',
     ),
     h.Rows(2),
+    h.Maxlength(MAX_LINER_NOTE_LENGTH),
     h.Placeholder('Liner note fans read (optional)'),
     h.AriaLabel(`Liner note for ${takeName}, shown to fans`),
     h.Value(Option.getOrElse(take.maybeLinerNote, () => '')),

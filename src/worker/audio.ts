@@ -339,7 +339,9 @@ const streamTake = Effect.gen(function* () {
           {
             songTitle: song.title,
             takeNumber: take.number,
-            maybeLabel: take.maybeLabel,
+            // NOTE: Labels never leave the studio, so a fan's copy of the
+            // primary take is named without one.
+            maybeLabel: viewerIsArtist ? take.maybeLabel : Option.none(),
           },
           fileExtension(take.mimeType),
         ),

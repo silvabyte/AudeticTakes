@@ -8,6 +8,7 @@ import {
   Data,
   Duration,
   Effect,
+  Match,
   Option,
   Order,
   String,
@@ -21,6 +22,7 @@ import {
   listsNeighbor,
   manifestUrl,
   normalizeOrigin,
+  siteName,
 } from '@audetic/open-doors'
 
 import {
@@ -57,6 +59,7 @@ import {
 } from '../shared/visibility'
 import { Env } from './env'
 import { playableAudio, playbackMetadata } from './playableAudio'
+import { readCapped } from './readCapped'
 import { Store } from './store'
 
 // HELPERS
@@ -586,10 +589,18 @@ export const songLink = (songId: SongId, origin: string) =>
 // NOTE: Adding or checking a neighbor reads its Open Doors manifest, so only
 // sites that speak the contract can be neighbors, and the name shown is the
 // one the neighbor gave itself. The read is I/O, not CPU, so it fits the free
-// plan's budget; it is capped in time and size all the same.
+// plan's budget. It is capped all the same, because the other end may be
+// slow, huge or hostile: one deadline covers every redirect and the whole
+// body, the body is read only up to MAX_MANIFEST_BYTES, and redirects are
+// followed by hand, at most MAX_MANIFEST_REDIRECTS of them, since each one is
+// a subrequest out of the Worker's per-request allowance.
 
 const MANIFEST_TIMEOUT = Duration.seconds(8)
 const MAX_MANIFEST_BYTES = 64 * 1024
+const MAX_MANIFEST_REDIRECTS = 3
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
+  301, 302, 303, 307, 308,
+])
 
 export class NeighborUnreadable extends Data.TaggedError('NeighborUnreadable')<{
   readonly message: string
@@ -603,60 +614,108 @@ interface ReadManifest {
 
 const unreadable = (message: string) => new NeighborUnreadable({ message })
 
-const fetchManifest = (origin: string) =>
-  Effect.tryPromise({
-    try: signal =>
-      fetch(manifestUrl(origin), {
-        headers: { accept: 'application/json' },
-        redirect: 'follow',
-        signal,
-      }),
-    catch: () => unreadable(`Couldn’t reach ${origin}.`),
-  }).pipe(
-    Effect.timeout(MANIFEST_TIMEOUT),
-    Effect.mapError(error =>
-      error instanceof NeighborUnreadable
-        ? error
-        : unreadable(`${origin} took too long to answer.`),
-    ),
-  )
+type FetchedManifest =
+  | { readonly _tag: 'Body'; readonly url: string; readonly text: string }
+  | { readonly _tag: 'Status'; readonly status: number }
+  | { readonly _tag: 'TooLarge' }
+  | { readonly _tag: 'TooManyRedirects' }
+  | { readonly _tag: 'BadRedirect' }
+
+const discard = async (response: Response): Promise<void> => {
+  await response.body?.cancel().catch(() => undefined)
+}
+
+const fetchManifestText = async (
+  url: string,
+  redirectsLeft: number,
+  signal: AbortSignal,
+): Promise<FetchedManifest> => {
+  const response = await fetch(url, {
+    headers: { accept: 'application/json' },
+    redirect: 'manual',
+    signal,
+  })
+  const location = response.headers.get('location')
+  if (REDIRECT_STATUSES.has(response.status) && location !== null) {
+    await discard(response)
+    if (redirectsLeft === 0) {
+      return { _tag: 'TooManyRedirects' }
+    }
+    if (!URL.canParse(location, url)) {
+      return { _tag: 'BadRedirect' }
+    }
+    const next = new URL(location, url)
+    return next.protocol === 'https:' || next.protocol === 'http:'
+      ? fetchManifestText(next.href, redirectsLeft - 1, signal)
+      : { _tag: 'BadRedirect' }
+  }
+  if (!response.ok) {
+    await discard(response)
+    return { _tag: 'Status', status: response.status }
+  }
+  if (
+    Number(response.headers.get('content-length') ?? 0) > MAX_MANIFEST_BYTES
+  ) {
+    await discard(response)
+    return { _tag: 'TooLarge' }
+  }
+  const body = await readCapped(response.body, MAX_MANIFEST_BYTES)
+  return body._tag === 'TooLarge'
+    ? body
+    : { _tag: 'Body', url, text: new TextDecoder().decode(body.bytes) }
+}
 
 export const readManifest = (origin: string) =>
   Effect.gen(function* () {
-    const response = yield* fetchManifest(origin)
+    const fetched = yield* Effect.tryPromise({
+      try: signal =>
+        fetchManifestText(manifestUrl(origin), MAX_MANIFEST_REDIRECTS, signal),
+      catch: () => unreadable(`Couldn’t reach ${origin}.`),
+    }).pipe(
+      Effect.timeout(MANIFEST_TIMEOUT),
+      Effect.mapError(error =>
+        error instanceof NeighborUnreadable
+          ? error
+          : unreadable(`${origin} took too long to answer.`),
+      ),
+    )
     const notAudetic = unreadable(
       `${origin} isn’t an Audetic site, or it runs a version from before Audetic Takes 0.4.`,
     )
-    if (response.status === 404) {
-      return yield* notAudetic
-    }
-    if (!response.ok) {
-      return yield* unreadable(
-        `${origin} answered with an error (${response.status}).`,
-      )
-    }
-    if (
-      Number(response.headers.get('content-length') ?? 0) > MAX_MANIFEST_BYTES
-    ) {
-      return yield* notAudetic
-    }
-    const text = yield* Effect.tryPromise({
-      try: () => response.text(),
-      catch: () => unreadable(`Couldn’t read ${origin}.`),
-    })
-    if (text.length > MAX_MANIFEST_BYTES) {
-      return yield* notAudetic
-    }
-    const manifest = yield* Effect.try({
-      try: () => decodeManifest(JSON.parse(text)),
-      catch: () => notAudetic,
-    })
-    const finalOrigin = Option.getOrElse(
-      normalizeOrigin(response.url === '' ? origin : response.url),
-      () => origin,
+    return yield* Match.value(fetched).pipe(
+      Match.tagsExhaustive({
+        Status: ({ status }) =>
+          Effect.fail(
+            status === 404
+              ? notAudetic
+              : unreadable(`${origin} answered with an error (${status}).`),
+          ),
+        TooLarge: () => Effect.fail(notAudetic),
+        TooManyRedirects: () =>
+          Effect.fail(
+            unreadable(
+              `${origin} sends its address somewhere else too many times. Paste the address it ends up at.`,
+            ),
+          ),
+        BadRedirect: () =>
+          Effect.fail(
+            unreadable(
+              `${origin} sends its address somewhere that isn’t a web page.`,
+            ),
+          ),
+        Body: ({ text, url }) =>
+          Effect.map(
+            Effect.try({
+              try: () => decodeManifest(JSON.parse(text)),
+              catch: () => notAudetic,
+            }),
+            (manifest): ReadManifest => ({
+              manifest,
+              origin: Option.getOrElse(normalizeOrigin(url), () => origin),
+            }),
+          ),
+      }),
     )
-    const read: ReadManifest = { manifest, origin: finalOrigin }
-    return read
   })
 
 export const listNeighbors = Store.use(store => store.listNeighbors)
@@ -703,11 +762,25 @@ export const addNeighbor = (url: string, ownOrigin: string) =>
       return yield* redirected.value
     }
     const now = yield* Clock.currentTimeMillis
-    return yield* store.addNeighbor(read.origin, {
-      name: String.trim(read.manifest.name) || read.origin,
-      verifiedAt: now,
-      listsBack: listsNeighbor(read.manifest, ownOrigin),
-    })
+    const added = yield* store.addNeighbor(
+      read.origin,
+      {
+        name: siteName(read.manifest.name, read.origin),
+        verifiedAt: now,
+        listsBack: listsNeighbor(read.manifest, ownOrigin),
+      },
+      MAX_NEIGHBORS,
+    )
+    if (Option.isSome(added)) {
+      return added.value
+    }
+    // NOTE: Something else added a neighbor while this one was being read.
+    const latest = yield* store.listNeighbors
+    return yield* latest.length >= MAX_NEIGHBORS
+      ? new Invalid({
+          message: `You can list up to ${MAX_NEIGHBORS} neighbors.`,
+        })
+      : new Conflict({ message: 'That site is already a neighbor.' })
   })
 
 export const removeNeighbor = (origin: string) =>
@@ -762,7 +835,7 @@ export const checkNeighbors = (ownOrigin: string) =>
           Effect.flatMap(read =>
             Effect.flatMap(Clock.currentTimeMillis, now =>
               store.recordNeighborCheck(neighbor.origin, {
-                name: String.trim(read.manifest.name) || neighbor.name,
+                name: siteName(read.manifest.name, neighbor.name),
                 verifiedAt: now,
                 listsBack: listsNeighbor(read.manifest, ownOrigin),
               }),

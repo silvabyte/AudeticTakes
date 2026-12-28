@@ -3,7 +3,7 @@
 // a reader discovers sites by walking these lists from the ones it already
 // knows, as Audetic Tapes' Explore does from the artists a fan follows.
 
-import { Array, Effect, Option, Schema } from 'effect'
+import { Array, Effect, Exit, Option, Schema } from 'effect'
 
 import { type Manifest } from './manifest'
 
@@ -35,6 +35,25 @@ export const normalizeOrigin = (input: string): Option.Option<string> => {
   return isWeb && !hasCredentials && url.hostname !== ''
     ? Option.some(url.origin)
     : Option.none()
+}
+
+export const MAX_SITE_NAME_LENGTH = 100
+
+// Control characters and the invisible marks that reorder text (bidi
+// overrides), which a hostile manifest could use to disguise a name.
+const UNSAFE_NAME_CHARACTERS =
+  /[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu
+
+// A site's name as safe to show and to republish: one line, no control or
+// bidi characters, at most MAX_SITE_NAME_LENGTH characters. A name that is
+// empty after cleaning becomes `fallback` (usually the origin).
+export const siteName = (name: string, fallback: string): string => {
+  const clean = name
+    .replace(UNSAFE_NAME_CHARACTERS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const short = [...clean].slice(0, MAX_SITE_NAME_LENGTH).join('').trim()
+  return short === '' ? fallback : short
 }
 
 const sameOrigin = (left: string, right: string): boolean => {
@@ -156,10 +175,19 @@ export const walkNeighbors = <E, R>(
         const read = yield* Effect.forEach(
           ring,
           site =>
-            Effect.map(Effect.option(options.readManifest(site.origin)), m => ({
-              site,
-              maybeManifest: m,
-            })),
+            // NOTE: Any failure, defect or throw while reading one site makes
+            // it unreachable; it never ends the walk.
+            Effect.map(
+              Effect.exit(
+                Effect.suspend(() => options.readManifest(site.origin)),
+              ),
+              exit => ({
+                site,
+                maybeManifest: Exit.isSuccess(exit)
+                  ? Option.some(exit.value)
+                  : Option.none(),
+              }),
+            ),
           { concurrency },
         )
         const next: Array<Found> = []
@@ -170,7 +198,7 @@ export const walkNeighbors = <E, R>(
           }
           const manifest = maybeManifest.value
           site.maybeManifest = maybeManifest
-          site.name = manifest.name
+          site.name = siteName(manifest.name, site.name)
           if (site.hops >= maxHops) {
             continue
           }
@@ -181,7 +209,7 @@ export const walkNeighbors = <E, R>(
             }
             const discovered = discover(
               maybeOrigin.value,
-              neighbor.name,
+              siteName(neighbor.name, maybeOrigin.value),
               site.hops + 1,
               Option.some(site.origin),
             )
@@ -197,7 +225,7 @@ export const walkNeighbors = <E, R>(
       Array.isReadonlyArrayEmpty(ring)
         ? Effect.void
         : Effect.flatMap(visit(ring), walk)
-    yield* walk(starts)
+    yield* walk(starts.filter(site => site.hops < maxHops))
 
     // NOTE: Sites were found ring by ring, so insertion order is nearest
     // first.

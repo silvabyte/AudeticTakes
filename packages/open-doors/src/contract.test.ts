@@ -18,6 +18,7 @@ import {
   listsNeighbor,
   manifestUrl,
   normalizeOrigin,
+  siteName,
   songAudioPath,
   songPagePath,
   takeAudioPath,
@@ -217,6 +218,70 @@ describe('walkNeighbors', () => {
       exploration.sites.find(found => found.origin === 'https://a.example')
         ?.listedBy,
     ).toEqual(['https://b.example', 'https://d.example'])
+  })
+
+  it('reads nothing when asked to go no hops', () => {
+    const { exploration, reads } = walk(0)
+    expect(reads).toEqual([])
+    expect(exploration.sites.map(found => found.origin)).toEqual([
+      'https://a.example',
+    ])
+  })
+
+  it('counts a site whose read throws or dies as unreachable, and goes on', () => {
+    const exploration = Effect.runSync(
+      walkNeighbors({
+        from: ['a.example', 'boom.example', 'die.example'],
+        readManifest: origin => {
+          if (origin === 'https://boom.example') {
+            throw new Error('boom')
+          }
+          const manifest = sites[origin]
+          return origin === 'https://die.example'
+            ? Effect.die('dead')
+            : manifest === undefined
+              ? Effect.fail('unreachable')
+              : Effect.succeed(manifest)
+        },
+      }),
+    )
+    expect([...exploration.unreachable].sort()).toEqual([
+      'https://boom.example',
+      'https://c.example',
+      'https://die.example',
+    ])
+    expect(
+      exploration.sites.some(found => found.origin === 'https://b.example'),
+    ).toBe(true)
+  })
+
+  it('keeps names short and plain', () => {
+    const exploration = Effect.runSync(
+      walkNeighbors({
+        from: ['loud.example'],
+        hops: 1,
+        readManifest: () =>
+          Effect.succeed({
+            ...site('https://loud.example', 'x', ['https://quiet.example']),
+            name: `Loud\u202E${'!'.repeat(300)}`,
+            neighbors: [{ origin: 'https://quiet.example', name: '\u0007' }],
+          }),
+      }),
+    )
+    const [loud, quiet] = exploration.sites
+    expect(loud?.name).toHaveLength(100)
+    expect(loud?.name).not.toContain('\u202E')
+    expect(quiet?.name).toBe('https://quiet.example')
+  })
+})
+
+describe('siteName', () => {
+  it('makes a name one plain line of at most 100 characters', () => {
+    expect(siteName('  Mara\n\tBand ', 'x')).toBe('Mara Band')
+    expect(siteName('\u2066\u0000', 'https://mara.band')).toBe(
+      'https://mara.band',
+    )
+    expect([...siteName('🎸'.repeat(150), 'x')]).toHaveLength(100)
   })
 })
 

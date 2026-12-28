@@ -164,17 +164,20 @@ describe('Evolution takes are stream-only', () => {
     }
   })
 
-  it('still lets the public download the primary take', async () => {
+  it('still lets the public download the primary take, named without its label', async () => {
     const response = await fetchAudio(
       takeIdOf('Released', 'primary'),
       'visitor',
       'download',
     )
     expect(response.status).toBe(200)
-    expect(response.headers.get('content-disposition')).toContain('attachment')
+    const disposition = response.headers.get('content-disposition') ?? ''
+    expect(disposition).toContain('attachment')
+    expect(disposition).toContain('Released song - TK 03')
+    expect(disposition).not.toContain('vox')
   })
 
-  it('lets the artist download any take', async () => {
+  it('lets the artist download any take, label and all', async () => {
     for (const viewer of ['artist', 'signed link'] as const) {
       const response = await fetchAudio(
         takeIdOf('Released', 'shared'),
@@ -182,9 +185,7 @@ describe('Evolution takes are stream-only', () => {
         'download',
       )
       expect(response.status).toBe(200)
-      expect(response.headers.get('content-disposition')).toContain(
-        'attachment',
-      )
+      expect(response.headers.get('content-disposition')).toContain('vox')
     }
   })
 })

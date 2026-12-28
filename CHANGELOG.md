@@ -22,6 +22,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Released songs now play from a fan's browser cache for up to a day, which saves your Cloudflare free-plan requests. If you make a song private again, it stops playing for new listeners right away.
 
+### Fixed
+
+- When a fan downloads a released song, the file name no longer includes your private take label. It's named like `Night Drive - TK 03.wav`. You still get the label in your own downloads.
+
 You don't need to change anything. To send the **+ Tapes** link to a different Tapes, or hide it, see `TAPES_URL` in the README.
 
 ## [0.3.1] - 2026-12-19
