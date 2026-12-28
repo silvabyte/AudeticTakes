@@ -52,10 +52,7 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
       ),
     )
     .handle('updateTake', ({ params, payload }) =>
-      Effect.andThen(
-        requireArtist,
-        Studio.labelTake(params.takeId, payload.maybeLabel),
-      ),
+      Effect.andThen(requireArtist, Studio.updateTake(params.takeId, payload)),
     )
     .handle('deleteTake', ({ params }) =>
       Effect.andThen(requireArtist, Studio.deleteTake(params.takeId)),
@@ -78,7 +75,30 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
     .handle('updateRecorderSettings', ({ payload }) =>
       Effect.andThen(requireArtist, Studio.updateRecorderSettings(payload)),
     )
-    .handle('fans', () => Effect.andThen(requireArtist, Studio.listFans)),
+    .handle('fans', () => Effect.andThen(requireArtist, Studio.listFans))
+    .handle('neighbors', () =>
+      Effect.andThen(requireArtist, Studio.listNeighbors),
+    )
+    .handle('addNeighbor', ({ payload }) =>
+      Effect.andThen(
+        requireArtist,
+        Effect.flatMap(requestOrigin, origin =>
+          Studio.addNeighbor(payload.url, origin),
+        ),
+      ),
+    )
+    .handle('removeNeighbor', ({ query }) =>
+      Effect.andThen(requireArtist, Studio.removeNeighbor(query.origin)),
+    )
+    .handle('arrangeNeighbors', ({ payload }) =>
+      Effect.andThen(requireArtist, Studio.arrangeNeighbors(payload.origins)),
+    )
+    .handle('checkNeighbors', () =>
+      Effect.andThen(
+        requireArtist,
+        Effect.flatMap(requestOrigin, Studio.checkNeighbors),
+      ),
+    ),
 )
 
 const AgentKeysHandlers = HttpApiBuilder.group(

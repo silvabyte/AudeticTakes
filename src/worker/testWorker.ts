@@ -1,9 +1,17 @@
 // Test doubles for running the real Worker handler in Node: an in-memory D1
 // (node:sqlite, with every migration applied) and an in-memory R2 bucket.
 // Only what the Worker calls is implemented. Worker code must not import this.
+// testSite() puts them together into a whole site behind the real handler.
 
+import { Effect, Layer } from 'effect'
 import { readFileSync, readdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+
+import { D1Client } from '@effect/sql-d1'
+
+import { Env, type WorkerEnv } from './env'
+import { makeHandler, route } from './index'
+import { Store } from './store'
 
 // FAKE D1
 
@@ -126,5 +134,106 @@ export const fakeR2 = () => {
     bucket: bucket as unknown as R2Bucket,
     objects,
     writes: () => writes,
+  }
+}
+
+// A WHOLE SITE
+// NOTE: The real Worker (route() and makeHandler()) on a fresh in-memory D1
+// and R2, as one artist's site at `origin`. Each call is a new site.
+
+export const SITE_ORIGIN = 'https://wrens.example'
+
+// NOTE: The Workers runtime has crypto.subtle.timingSafeEqual; Node does not.
+export const polyfillTimingSafeEqual = () => {
+  if (!('timingSafeEqual' in crypto.subtle)) {
+    Object.defineProperty(crypto.subtle, 'timingSafeEqual', {
+      configurable: true,
+      value: (left: Uint8Array, right: Uint8Array) =>
+        left.byteLength === right.byteLength &&
+        left.every((byte, index) => byte === right[index]),
+    })
+  }
+}
+
+export const testSite = (overrides: Partial<WorkerEnv> = {}) => {
+  const sqlite = fakeD1()
+  const r2 = fakeR2()
+  const env: WorkerEnv = {
+    ASSETS: { fetch: async () => new Response('<html></html>') },
+    DB: sqlite,
+    AUDIO: r2.bucket,
+    ARTIST_USERNAME: 'artist',
+    ARTIST_PASSWORD: 'secret',
+    ARTIST_NAME: 'The Wrens',
+    ...overrides,
+  }
+  const services = Store.layer.pipe(
+    Layer.provideMerge(Env.layer(env)),
+    Layer.provideMerge(D1Client.layer({ db: sqlite })),
+  )
+  const run = <A, E>(effect: Effect.Effect<A, E, Store | Env>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(services)))
+  const exec = (sql: string, ...params: ReadonlyArray<unknown>) =>
+    sqlite
+      .prepare(sql)
+      .bind(...params)
+      .run()
+  // NOTE: Workers always send Host, which the handler reads its origin from;
+  // Node's Request leaves it out.
+  const send = (url: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers)
+    headers.set('host', new URL(url).host)
+    const handler = makeHandler(env)
+    return route(new Request(url, { ...init, headers }), env, () => handler)
+  }
+  const fetchPath = (path: string, init: RequestInit = {}) =>
+    send(`${SITE_ORIGIN}${path}`, init)
+
+  // A session cookie for the artist, or for a new fan.
+  const sessionCookie = async (response: Response) => {
+    const cookie = response.headers.get('set-cookie') ?? ''
+    const match = /audetic_session=([^;]+)/.exec(cookie)
+    if (match === null) {
+      throw new Error(`No session cookie (${response.status})`)
+    }
+    return `audetic_session=${match[1]}`
+  }
+  const json = (body: unknown) => ({
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const signInAsArtist = async () =>
+    sessionCookie(
+      await fetchPath(
+        '/api/session',
+        json({ username: 'artist', password: 'secret' }),
+      ),
+    )
+  const joinAsFan = async (username = 'jojo') =>
+    sessionCookie(
+      await fetchPath(
+        '/api/fans',
+        json({
+          username,
+          fullName: 'Jo Fan',
+          email: `${username}@example.com`,
+          password: 'a long fan password',
+          maybePhone: null,
+          maybeMailingAddress: null,
+        }),
+      ),
+    )
+
+  return {
+    env,
+    sqlite,
+    r2,
+    run,
+    exec,
+    send,
+    fetchPath,
+    signInAsArtist,
+    joinAsFan,
   }
 }

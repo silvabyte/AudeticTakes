@@ -192,6 +192,7 @@ describe('the catalog', () => {
         title: 'Harbor Lights',
         maybeDurationMs: 185400,
         maybeReleasedAt: RELEASED_AT,
+        evolution: [],
       },
       { _tag: 'ComingSoon', songId: teaser, title: 'Undertow' },
     ])
@@ -218,7 +219,11 @@ describe('the catalog', () => {
   it('decodes the contract fixtures', () => {
     const decode = Schema.decodeUnknownSync(Catalog)
     expect(decode(fixtures['catalog']).singles).toHaveLength(1)
-    expect(() => decodeCatalog(fixtures['catalogV03'])).not.toThrow()
+    expect(decode(fixtures['catalog']).neighbors).toEqual([])
+    expect(decode(fixtures['catalogV05']).neighbors).toHaveLength(2)
+    for (const name of ['catalog', 'catalogV03', 'catalogV05']) {
+      expect(() => decodeCatalog(fixtures[name])).not.toThrow()
+    }
   })
 })
 

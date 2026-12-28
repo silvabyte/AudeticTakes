@@ -12,6 +12,7 @@ import {
   LyricVersion,
   LyricVersionId,
   MailingAddress,
+  type Neighbor,
   Profile,
   type RecorderSettings,
   ReleaseStatus,
@@ -49,6 +50,17 @@ interface TakeRow {
   readonly duration_ms: number | null
   readonly audio_key: string
   readonly created_at: number
+  readonly shared_at: number | null
+  readonly liner_note: string | null
+}
+
+interface NeighborRow {
+  readonly origin: string
+  readonly name: string
+  readonly position: number
+  readonly added_at: number
+  readonly verified_at: number | null
+  readonly lists_back: number
 }
 
 interface AlbumRow {
@@ -122,6 +134,16 @@ const toTake = (row: TakeRow): Take => ({
   sizeBytes: row.size_bytes,
   maybeDurationMs: Option.fromNullOr(row.duration_ms),
   createdAt: row.created_at,
+  maybeSharedAt: Option.fromNullOr(row.shared_at),
+  maybeLinerNote: Option.fromNullOr(row.liner_note),
+})
+
+const toNeighbor = (row: NeighborRow): Neighbor => ({
+  origin: row.origin,
+  name: row.name,
+  addedAt: row.added_at,
+  maybeVerifiedAt: Option.fromNullOr(row.verified_at),
+  listsBack: row.lists_back === 1,
 })
 
 const toAlbum = (row: AlbumRow): Album => ({
@@ -189,6 +211,12 @@ export interface NewAgentKey {
   readonly name: string
   readonly prefix: string
   readonly tokenHash: string
+}
+
+export interface NeighborCheck {
+  readonly name: string
+  readonly verifiedAt: number
+  readonly listsBack: boolean
 }
 
 export interface StoredTake {
@@ -409,6 +437,35 @@ const make = Effect.gen(function* () {
   const labelTake = (takeId: TakeId, maybeLabel: Option.Option<string>) =>
     sql<TakeRow>`
       UPDATE takes SET label = ${Option.getOrNull(maybeLabel)} WHERE id = ${takeId} RETURNING *
+    `.pipe(
+      orDie,
+      Effect.map(rows => Option.map(Array.head(rows), toTake)),
+    )
+
+  // NOTE: Sharing again keeps the first share time, so the Evolution of a
+  // song doesn't reshuffle when an artist toggles a take off and on.
+  const shareTake = (takeId: TakeId, isShared: boolean) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* (
+        isShared
+          ? sql<TakeRow>`
+              UPDATE takes SET shared_at = COALESCE(shared_at, ${now})
+              WHERE id = ${takeId} RETURNING *
+            `
+          : sql<TakeRow>`
+              UPDATE takes SET shared_at = NULL WHERE id = ${takeId} RETURNING *
+            `
+      ).pipe(orDie)
+      return Option.map(Array.head(rows), toTake)
+    })
+
+  const setLinerNote = (
+    takeId: TakeId,
+    maybeLinerNote: Option.Option<string>,
+  ) =>
+    sql<TakeRow>`
+      UPDATE takes SET liner_note = ${Option.getOrNull(maybeLinerNote)} WHERE id = ${takeId} RETURNING *
     `.pipe(
       orDie,
       Effect.map(rows => Option.map(Array.head(rows), toTake)),
@@ -665,6 +722,53 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     )
 
+  const listNeighbors =
+    sql<NeighborRow>`SELECT * FROM neighbors ORDER BY position ASC, added_at ASC`.pipe(
+      orDie,
+      Effect.map(Array.map(toNeighbor)),
+    )
+
+  const addNeighbor = (origin: string, check: NeighborCheck) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* sql<NeighborRow>`
+        INSERT INTO neighbors (origin, name, position, added_at, verified_at, lists_back)
+        VALUES (
+          ${origin},
+          ${check.name},
+          (SELECT COALESCE(MAX(position), 0) + 1 FROM neighbors),
+          ${now},
+          ${check.verifiedAt},
+          ${check.listsBack ? 1 : 0}
+        )
+        RETURNING *
+      `.pipe(orDie)
+      return toNeighbor(rows[0]!)
+    })
+
+  const recordNeighborCheck = (origin: string, check: NeighborCheck) =>
+    sql`
+      UPDATE neighbors SET
+        name = ${check.name},
+        verified_at = ${check.verifiedAt},
+        lists_back = ${check.listsBack ? 1 : 0}
+      WHERE origin = ${origin}
+    `.pipe(orDie, Effect.asVoid)
+
+  const removeNeighbor = (origin: string) =>
+    sql<{ readonly origin: string }>`
+      DELETE FROM neighbors WHERE origin = ${origin} RETURNING origin
+    `.pipe(orDie, Effect.map(Array.isReadonlyArrayNonEmpty))
+
+  // `origins` lists every neighbor once, in the new order.
+  const arrangeNeighbors = (origins: ReadonlyArray<string>) =>
+    Effect.forEach(
+      origins,
+      (origin, index) =>
+        sql`UPDATE neighbors SET position = ${index + 1} WHERE origin = ${origin}`,
+      { discard: true },
+    ).pipe(orDie)
+
   // Returns the stored value for `key`, storing `makeInitial()` first when
   // there is none. Concurrent first calls agree on whichever value won.
   const settingOrInit = (key: string, makeInitial: () => string) =>
@@ -698,6 +802,8 @@ const make = Effect.gen(function* () {
     addTake,
     findTake,
     labelTake,
+    shareTake,
+    setLinerNote,
     replaceTakeAudio,
     deleteTake,
     lyricVersions,
@@ -723,6 +829,11 @@ const make = Effect.gen(function* () {
     deleteAgentKey,
     findAgentKeyByHash,
     touchAgentKey,
+    listNeighbors,
+    addNeighbor,
+    recordNeighborCheck,
+    removeNeighbor,
+    arrangeNeighbors,
     settingOrInit,
   }
 })

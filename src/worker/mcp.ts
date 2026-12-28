@@ -27,10 +27,14 @@ import {
   Album,
   AlbumId,
   Catalog,
+  EvolutionTake,
   Fan,
   LyricVersion,
   LyricVersionId,
   MAX_COUNT_IN_SECONDS,
+  MAX_LINER_NOTE_LENGTH,
+  MAX_NEIGHBORS,
+  Neighbor,
   Profile,
   RecorderSettings,
   ReleaseStatus,
@@ -62,6 +66,7 @@ const LOOKUP_HINTS: Record<string, string> = {
   take: ' Use get_song to see a song’s takes.',
   album: ' Use list_albums to find album ids.',
   'lyric version': ' Use get_lyrics with includeHistory to see versions.',
+  neighbor: ' Use list_neighbors to see them.',
 }
 
 const notFoundMessage = (resource: string): string =>
@@ -228,6 +233,27 @@ const AudioLinkResult = Schema.Struct({
   sizeBytes: Schema.Number,
 })
 
+const SongEvolution = Schema.Struct({
+  songId: SongId,
+  title: Schema.String,
+  status: ReleaseStatus,
+  isPublic: Schema.Boolean.annotate({
+    description:
+      'Whether fans can hear it now. Only a Released song’s Evolution is public; otherwise `takes` is what they will hear once it is released.',
+  }),
+  takes: Schema.Array(EvolutionTake).annotate({
+    description:
+      'Oldest first: the shared takes plus the primary. Empty when no take besides the primary is shared. Labels never appear here; liner notes do.',
+  }),
+})
+
+const SharedTake = Schema.Struct({ take: Take, evolution: SongEvolution })
+
+const neighborOriginField = Schema.String.annotate({
+  description:
+    'The neighbor’s origin, such as https://mara.band, from list_neighbors.',
+})
+
 const DeletedSong = Schema.Struct({ deletedSongId: SongId })
 const DeletedTake = Schema.Struct({ deletedTakeId: TakeId, song: Song })
 
@@ -389,6 +415,107 @@ const LabelTake = artistTool(
     success: Take,
   },
   EDIT,
+)
+
+const ShareTakeInEvolution = artistTool(
+  'share_take_in_evolution',
+  {
+    description:
+      'Share a take in its song’s Evolution, or stop sharing it. Evolution lets fans hear how a released song grew: the shared takes plus the primary, oldest first, each with its liner note (never its label). Shared takes can be streamed, not downloaded. Nothing is public until the song is Released, and taking the song back to Private or Shadow hides its Evolution at once. Off by default for every take. Returns the take and what fans hear (or will hear once released). This publishes old recordings: confirm with the artist first unless they asked.',
+    parameters: Schema.Struct({
+      takeId: takeIdField,
+      shared: Schema.Boolean.annotate({
+        description: 'true to share the take, false to stop sharing it.',
+      }),
+    }),
+    success: SharedTake,
+  },
+  EDIT,
+)
+
+const SetTakeLinerNote = artistTool(
+  'set_take_liner_note',
+  {
+    description: `Set or clear a take’s liner note: public text fans read beside the take in the song’s Evolution, such as "Voice memo on the ferry, first verse only." At most ${MAX_LINER_NOTE_LENGTH} characters. Unlike the label, which stays private, a liner note is shown publicly whenever the take is public.`,
+    parameters: Schema.Struct({
+      takeId: takeIdField,
+      note: Schema.NullOr(Schema.String).annotate({
+        description: 'The liner note, or null to clear it.',
+      }),
+    }),
+    success: Take,
+  },
+  EDIT,
+)
+
+const GetEvolution = artistTool(
+  'get_evolution',
+  {
+    description:
+      'Preview a song’s Evolution exactly as fans hear it, or will hear it once the song is Released: take numbers, recording dates, durations, liner notes and which take is primary.',
+    parameters: Schema.Struct({ songId: songIdField }),
+    success: SongEvolution,
+  },
+  READ,
+)
+
+const ListNeighbors = artistTool(
+  'list_neighbors',
+  {
+    description:
+      'List the artist’s neighbors, in order: other Audetic sites they link to from their public page. The list is public (it is the site’s webring), and fan apps such as Audetic Tapes walk it to help fans discover artists. `listsBack` says whether that site lists this one in return; `maybeVerifiedAt` is when its manifest last answered.',
+    parameters: Tool.EmptyParams,
+    success: Schema.Struct({ neighbors: Schema.Array(Neighbor) }),
+  },
+  READ,
+)
+
+const AddNeighbor = artistTool(
+  'add_neighbor',
+  {
+    description: `Add another Audetic site as a neighbor, at the end of the list. Pass its address (a bare host such as mara.band, its public page or a song link). The app reads that site’s Open Doors manifest to check it is an Audetic site and to learn its name. Up to ${MAX_NEIGHBORS} neighbors. Neighbors are shown publicly.`,
+    parameters: Schema.Struct({
+      url: Schema.String.annotate({
+        description: 'The neighbor’s address, such as mara.band.',
+      }),
+    }),
+    success: Neighbor,
+  },
+  { ...ADD, openWorld: true },
+)
+
+const RemoveNeighbor = artistTool(
+  'remove_neighbor',
+  {
+    description: 'Take a site off the artist’s neighbors.',
+    parameters: Schema.Struct({ origin: neighborOriginField }),
+    success: Schema.Struct({ removedOrigin: Schema.String }),
+  },
+  DELETE,
+)
+
+const ReorderNeighbors = artistTool(
+  'reorder_neighbors',
+  {
+    description:
+      'Put the neighbors in a new order. List every neighbor’s origin exactly once, first to last.',
+    parameters: Schema.Struct({
+      origins: Schema.Array(neighborOriginField),
+    }),
+    success: Schema.Struct({ neighbors: Schema.Array(Neighbor) }),
+  },
+  EDIT,
+)
+
+const CheckNeighbors = artistTool(
+  'check_neighbors',
+  {
+    description:
+      'Read every neighbor’s manifest again, to pick up new names and whether they list this site back. A neighbor that does not answer keeps its old details.',
+    parameters: Tool.EmptyParams,
+    success: Schema.Struct({ neighbors: Schema.Array(Neighbor) }),
+  },
+  { ...EDIT, openWorld: true },
 )
 
 const DeleteTake = artistTool(
@@ -588,6 +715,9 @@ export const ArtistTools = Toolkit.make(
   DeleteSong,
   SetPrimaryTake,
   LabelTake,
+  ShareTakeInEvolution,
+  SetTakeLinerNote,
+  GetEvolution,
   DeleteTake,
   AddTakeFromUrl,
   AddTakeFromBase64,
@@ -602,6 +732,11 @@ export const ArtistTools = Toolkit.make(
   ListFans,
   GetSongLink,
   GetPublicCatalog,
+  ListNeighbors,
+  AddNeighbor,
+  RemoveNeighbor,
+  ReorderNeighbors,
+  CheckNeighbors,
 )
 
 export type ArtistToolName = keyof typeof ArtistTools.tools
@@ -907,6 +1042,20 @@ const ArtistToolHandlers = ArtistTools.toLayer({
   label_take: ({ takeId, label }) =>
     asTool(Studio.labelTake(takeId, Option.fromNullOr(label))),
 
+  share_take_in_evolution: ({ takeId, shared }) =>
+    asTool(
+      Effect.gen(function* () {
+        const take = yield* Studio.shareTake(takeId, shared)
+        const evolution = yield* Studio.songEvolution(take.songId)
+        return { take, evolution }
+      }),
+    ),
+
+  set_take_liner_note: ({ takeId, note }) =>
+    asTool(Studio.setLinerNote(takeId, Option.fromNullOr(note))),
+
+  get_evolution: ({ songId }) => asTool(Studio.songEvolution(songId)),
+
   delete_take: ({ takeId }) =>
     asTool(
       Effect.gen(function* () {
@@ -1016,6 +1165,32 @@ const ArtistToolHandlers = ArtistTools.toLayer({
 
   get_public_catalog: () =>
     asTool(Effect.flatMap(requestOrigin, Studio.catalog)),
+
+  list_neighbors: () =>
+    asTool(Effect.map(Studio.listNeighbors, neighbors => ({ neighbors }))),
+
+  add_neighbor: ({ url }) =>
+    asTool(
+      Effect.flatMap(requestOrigin, origin => Studio.addNeighbor(url, origin)),
+    ),
+
+  remove_neighbor: ({ origin }) =>
+    asTool(Effect.as(Studio.removeNeighbor(origin), { removedOrigin: origin })),
+
+  reorder_neighbors: ({ origins }) =>
+    asTool(
+      Effect.map(Studio.arrangeNeighbors(origins), neighbors => ({
+        neighbors,
+      })),
+    ),
+
+  check_neighbors: () =>
+    asTool(
+      Effect.map(
+        Effect.flatMap(requestOrigin, Studio.checkNeighbors),
+        neighbors => ({ neighbors }),
+      ),
+    ),
 })
 
 // SERVER
@@ -1028,6 +1203,8 @@ Vocabulary:
 - Lyrics are versioned. save_lyrics always adds a new version holding the complete text; earlier versions are kept and never edited. "The lyrics" means the newest version.
 - Album: an ordered collection of songs. Songs not on an album are singles.
 - Release status: Private (only the artist sees it), Shadow (shown publicly greyed out as "coming soon", not playable), Released (the public can play its primary take). get_public_catalog shows exactly what the public sees.
+- Evolution: a Released song can also share earlier takes, so fans hear how it grew (share_take_in_evolution, off by default for every take). Fans see a shared take's number, date and public liner note (set_take_liner_note), never its private label, and can stream it but not download it. get_evolution previews it.
+- Neighbors: other Audetic sites the artist links to from their public page, a webring fan apps walk to discover artists (list_neighbors, add_neighbor).
 - Profile: the artist or band name and a one-line tagline on the public page.
 - Fans: people who signed up on the public page; their contact details are private.
 - Recorder settings: the count-in, a silent countdown in seconds before the app's recorder starts a take (default 3, 0 turns it off).
@@ -1094,11 +1271,11 @@ export const studioToolCoverage: Record<
 > = {
   library: ['list_songs', 'list_albums'],
   createSong: ['create_song'],
-  song: ['get_song', 'get_lyrics'],
+  song: ['get_song', 'get_lyrics', 'get_evolution'],
   updateSong: ['update_song', 'set_primary_take'],
   deleteSong: ['delete_song'],
   saveLyrics: ['save_lyrics'],
-  updateTake: ['label_take'],
+  updateTake: ['label_take', 'share_take_in_evolution', 'set_take_liner_note'],
   deleteTake: ['delete_take'],
   createAlbum: ['create_album'],
   renameAlbum: ['rename_album'],
@@ -1106,6 +1283,11 @@ export const studioToolCoverage: Record<
   recorderSettings: ['get_recorder_settings'],
   updateRecorderSettings: ['update_recorder_settings'],
   fans: ['list_fans'],
+  neighbors: ['list_neighbors'],
+  addNeighbor: ['add_neighbor'],
+  removeNeighbor: ['remove_neighbor'],
+  arrangeNeighbors: ['reorder_neighbors'],
+  checkNeighbors: ['check_neighbors'],
 }
 
 // The audio routes in ./audio.ts, the public catalog and the song links

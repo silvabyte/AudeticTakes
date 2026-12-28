@@ -27,10 +27,12 @@ const catalog: Catalog = {
       title: 'Night Drive',
       maybeDurationMs: Option.some(180_000),
       maybeReleasedAt: Option.none(),
+      evolution: [],
     }),
     PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
   ],
   maybeCollectUrl: Option.none(),
+  neighbors: [],
 }
 
 const loaded = (maybeLinkedSongId: Option.Option<SongId>) =>

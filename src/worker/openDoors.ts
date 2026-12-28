@@ -6,7 +6,8 @@
 // Cross-origin reads get `Access-Control-Allow-Origin: *` and never
 // `Allow-Credentials`, so a browser never sends the artist's cookie along and
 // never shows another site anything the public can't already see. Audio gets
-// the headers only when Studio.takeVisibility says the take is public; a
+// the headers only when Studio.takeVisibility says the take is public (the
+// primary take of a released song, or one shared in its Evolution); a
 // response the artist's session, agent key or a signed link authorized gets
 // none.
 
@@ -28,10 +29,11 @@ import {
 import packageJson from '../../package.json' with { type: 'json' }
 import {
   type Catalog,
-  type PublicTrack,
+  PublicTrack,
   SongId,
   type Take,
   type TakeId,
+  publicTracks,
 } from '../shared/domain'
 import { requestOrigin } from './requestOrigin'
 import { Store } from './store'
@@ -102,18 +104,19 @@ export const manifestFor = (catalog: Catalog, origin: string): Manifest => ({
   url: origin,
   catalog: `${origin}${catalogPath}`,
   feed: `${origin}${feedPath}`,
-  neighbors: [],
-  evolution: false,
+  neighbors: catalog.neighbors,
+  evolution: Array.some(publicTracks(catalog), track =>
+    PublicTrack.match(track, {
+      Playable: ({ evolution }) => Array.isReadonlyArrayNonEmpty(evolution),
+      ComingSoon: () => false,
+    }),
+  ),
   software: { name: SOFTWARE_NAME, version: softwareVersion },
 })
 
 const serveManifest = Effect.gen(function* () {
   const origin = yield* requestOrigin
-  const profile = yield* Studio.profile
-  const manifest = manifestFor(
-    { profile, albums: [], singles: [], maybeCollectUrl: Option.none() },
-    origin,
-  )
+  const manifest = manifestFor(yield* Studio.catalog(origin), origin)
   return HttpServerResponse.jsonUnsafe(manifest, {
     headers: { ...publicCorsHeaders, 'cache-control': 'public, max-age=3600' },
   })

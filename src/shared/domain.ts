@@ -1,4 +1,4 @@
-import { Array, Option, Schema } from 'effect'
+import { Array, Effect, Option, Schema } from 'effect'
 import { defineTaggedUnion } from 'foldkit/schema'
 
 // IDENTIFIERS
@@ -47,8 +47,16 @@ export const Take = Schema.Struct({
   sizeBytes: Schema.Number,
   maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
   createdAt: Schema.Number,
+  // When the artist shared this take in its song's Evolution. None means not
+  // shared, which is every take until the artist shares it.
+  maybeSharedAt: Schema.OptionFromNullOr(Schema.Number),
+  // Public text shown with the take in its song's Evolution. The label stays
+  // private.
+  maybeLinerNote: Schema.OptionFromNullOr(Schema.String),
 })
 export type Take = typeof Take.Type
+
+export const MAX_LINER_NOTE_LENGTH = 500
 
 // ALBUM
 
@@ -128,10 +136,47 @@ export const RecorderSettings = Schema.Struct({
 })
 export type RecorderSettings = typeof RecorderSettings.Type
 
+// NEIGHBORS
+// NOTE: Other Audetic sites the artist links to: a webring with no central
+// registry. Published in the Open Doors manifest and catalog, and shown on
+// the public page.
+
+export const MAX_NEIGHBORS = 50
+
+export const PublicNeighbor = Schema.Struct({
+  origin: Schema.String,
+  name: Schema.String,
+})
+export type PublicNeighbor = typeof PublicNeighbor.Type
+
+// What the artist sees in Setup.
+export const Neighbor = Schema.Struct({
+  origin: Schema.String,
+  name: Schema.String,
+  addedAt: Schema.Number,
+  // When the neighbor's manifest was last read.
+  maybeVerifiedAt: Schema.OptionFromNullOr(Schema.Number),
+  // Whether that manifest listed this site back.
+  listsBack: Schema.Boolean,
+})
+export type Neighbor = typeof Neighbor.Type
+
 // PUBLIC CATALOG
 // NOTE: The catalog is part of the Open Doors contract that Audetic Tapes and
 // other apps read (packages/open-doors). Only add fields; never rename or
 // remove one. src/worker/openDoors.test.ts checks it against the contract.
+
+// One take of a released song's Evolution, as the public sees it: never its
+// label, only its liner note.
+export const EvolutionTake = Schema.Struct({
+  takeId: TakeId,
+  number: Schema.Number,
+  recordedAt: Schema.Number,
+  maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
+  maybeLinerNote: Schema.OptionFromNullOr(Schema.String),
+  isPrimary: Schema.Boolean,
+})
+export type EvolutionTake = typeof EvolutionTake.Type
 
 export const PublicTrack = defineTaggedUnion({
   Playable: {
@@ -140,6 +185,11 @@ export const PublicTrack = defineTaggedUnion({
     title: Schema.String,
     maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
     maybeReleasedAt: Schema.OptionFromNullOr(Schema.Number),
+    // Oldest take first. Empty unless the artist shared takes besides the
+    // primary, and absent from sites older than v0.5.
+    evolution: Schema.Array(EvolutionTake).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed([])),
+    ),
   },
   ComingSoon: { songId: SongId, title: Schema.String },
 })
@@ -158,6 +208,10 @@ export const Catalog = Schema.Struct({
   // Where fans collect this site in Audetic Tapes. None when the artist turned
   // Collect links off.
   maybeCollectUrl: Schema.OptionFromNullOr(Schema.String),
+  // Absent from sites older than v0.5.
+  neighbors: Schema.Array(PublicNeighbor).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
 })
 export type Catalog = typeof Catalog.Type
 

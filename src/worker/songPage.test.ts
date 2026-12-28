@@ -25,12 +25,14 @@ const catalog: Catalog = {
           title: 'Night <Drive>',
           maybeDurationMs: Option.none(),
           maybeReleasedAt: Option.none(),
+          evolution: [],
         }),
       ],
     },
   ],
   singles: [PublicTrack.ComingSoon({ songId: teaser, title: 'Ghosts' })],
   maybeCollectUrl: Option.none(),
+  neighbors: [],
 }
 
 const origin = 'https://wrens.example'

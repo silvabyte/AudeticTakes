@@ -50,6 +50,8 @@ const detail: SongDetail = {
       sizeBytes: 4_000,
       maybeDurationMs: Option.some(60_000),
       createdAt: 1_000,
+      maybeSharedAt: Option.none(),
+      maybeLinerNote: Option.none(),
     },
   ],
   lyricVersions: [],

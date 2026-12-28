@@ -2,14 +2,33 @@
 // routes and the MCP tools. Callers check that the viewer is the artist; these
 // functions hold the rules.
 
-import { Array, Data, Effect, Option, Order, String } from 'effect'
-
-import { DEFAULT_TAPES_URL, collectSiteUrl } from '@audetic/open-doors'
+import {
+  Array,
+  Clock,
+  Data,
+  Duration,
+  Effect,
+  Option,
+  Order,
+  String,
+} from 'effect'
 
 import {
+  DEFAULT_TAPES_URL,
+  type Manifest,
+  collectSiteUrl,
+  decodeManifest,
+  listsNeighbor,
+  manifestUrl,
+  normalizeOrigin,
+} from '@audetic/open-doors'
+
+import {
+  Conflict,
   Invalid,
   NotFound,
   type SongChanges,
+  type TakeChanges,
   type UploadedTake,
   songPagePath,
 } from '../shared/api'
@@ -17,6 +36,8 @@ import {
   type AlbumId,
   type Catalog,
   MAX_COUNT_IN_SECONDS,
+  MAX_LINER_NOTE_LENGTH,
+  MAX_NEIGHBORS,
   type Profile,
   PublicTrack,
   type PublicTrack as PublicTrackType,
@@ -29,6 +50,11 @@ import {
   type TakeSource,
   findPublicTrack,
 } from '../shared/domain'
+import {
+  evolutionOf,
+  evolutionPreview,
+  takeVisibility,
+} from '../shared/visibility'
 import { Env } from './env'
 import { playableAudio, playbackMetadata } from './playableAudio'
 import { Store } from './store'
@@ -142,15 +168,53 @@ export const saveLyrics = (songId: SongId, body: string) =>
 export const findTake = (takeId: TakeId) =>
   orNotFound('take')(Store.use(store => store.findTake(takeId)))
 
+const cleanText = (maybeText: Option.Option<string>): Option.Option<string> =>
+  Option.filter(Option.map(maybeText, String.trim), String.isNonEmpty)
+
 export const labelTake = (takeId: TakeId, maybeLabel: Option.Option<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
     return yield* orNotFound('take')(
-      store.labelTake(
-        takeId,
-        Option.filter(Option.map(maybeLabel, String.trim), String.isNonEmpty),
-      ),
+      store.labelTake(takeId, cleanText(maybeLabel)),
     )
+  })
+
+export const setLinerNote = (
+  takeId: TakeId,
+  maybeLinerNote: Option.Option<string>,
+) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const maybeNote = cleanText(maybeLinerNote)
+    if (Option.exists(maybeNote, note => note.length > MAX_LINER_NOTE_LENGTH)) {
+      return yield* new Invalid({
+        message: `A liner note is at most ${MAX_LINER_NOTE_LENGTH} characters.`,
+      })
+    }
+    return yield* orNotFound('take')(store.setLinerNote(takeId, maybeNote))
+  })
+
+// Shares a take in its song's Evolution, or stops sharing it. Fans hear it
+// only while the song is Released (see takeVisibility).
+export const shareTake = (takeId: TakeId, isShared: boolean) =>
+  orNotFound('take')(Store.use(store => store.shareTake(takeId, isShared)))
+
+// Applies only the changes that were sent. A liner note that is too long
+// fails before anything changes.
+export const updateTake = (takeId: TakeId, changes: TakeChanges) =>
+  Effect.gen(function* () {
+    yield* findTake(takeId)
+    if (changes.maybeLinerNote !== undefined) {
+      yield* setLinerNote(takeId, changes.maybeLinerNote)
+    }
+    if (changes.maybeLabel !== undefined) {
+      yield* labelTake(takeId, changes.maybeLabel)
+    }
+    if (changes.isShared !== undefined) {
+      yield* shareTake(takeId, changes.isShared)
+    }
+    const { take } = yield* findTake(takeId)
+    return take
   })
 
 export const deleteTake = (takeId: TakeId) =>
@@ -160,6 +224,18 @@ export const deleteTake = (takeId: TakeId) =>
       return yield* new NotFound({ resource: 'take' })
     }
   })
+
+// EVOLUTION
+
+// What fans hear of a song's Evolution, or will hear once it is Released.
+export const songEvolution = (songId: SongId) =>
+  Effect.map(songDetail(songId), ({ song, takes }) => ({
+    songId: song.id,
+    title: song.title,
+    status: song.status,
+    isPublic: song.status === 'Released',
+    takes: evolutionPreview(song, takes),
+  }))
 
 // TAKE AUDIO
 
@@ -351,18 +427,16 @@ export const updateRecorderSettings = (next: RecorderSettings) =>
 export const listFans = Store.use(store => store.listFans)
 
 // PUBLIC ACCESS
-// NOTE: The one rule for who may hear a take without signing in. The audio
-// route, the catalog, the feed and the CORS headers that let other sites
-// (Audetic Tapes) read audio all follow it. A take is public only when its
-// song is Released and it is the song's primary take.
+// NOTE: The rule for who may hear a take lives in ../shared/visibility.ts, so
+// the studio can preview it exactly; everything here uses it through these
+// names.
 
-export type TakeVisibility = 'Public' | 'Private'
-
-export const takeVisibility = (song: Song, take: Take): TakeVisibility =>
-  song.status === 'Released' &&
-  Option.contains(song.maybePrimaryTakeId, take.id)
-    ? 'Public'
-    : 'Private'
+export {
+  type TakeVisibility,
+  evolutionOf,
+  isPublic,
+  takeVisibility,
+} from '../shared/visibility'
 
 // AUDETIC TAPES
 // NOTE: TAPES_URL points the public page's Collect links at an Audetic Tapes.
@@ -407,7 +481,7 @@ const toPublicTrack = (
     )
   }
   return Option.map(
-    Array.findFirst(takes, take => takeVisibility(song, take) === 'Public'),
+    Array.findFirst(takes, take => takeVisibility(song, take) === 'Primary'),
     take =>
       PublicTrack.Playable({
         songId: song.id,
@@ -415,6 +489,7 @@ const toPublicTrack = (
         title: song.title,
         maybeDurationMs: take.maybeDurationMs,
         maybeReleasedAt: song.maybeReleasedAt,
+        evolution: evolutionOf(song, takes),
       }),
   )
 }
@@ -429,16 +504,18 @@ const byCreatedAt = Order.mapInput(Order.Number, (song: Song) => song.createdAt)
 export const catalog = (origin: string) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const [profile, songs, takes, albums, maybeCollectUrl] = yield* Effect.all(
-      [
-        store.profile,
-        store.listSongs,
-        store.listAllTakes,
-        store.listAlbums,
-        collectUrl(origin),
-      ],
-      { concurrency: 'unbounded' },
-    )
+    const [profile, songs, takes, albums, maybeCollectUrl, neighbors] =
+      yield* Effect.all(
+        [
+          store.profile,
+          store.listSongs,
+          store.listAllTakes,
+          store.listAlbums,
+          collectUrl(origin),
+          store.listNeighbors,
+        ],
+        { concurrency: 'unbounded' },
+      )
 
     const publicTracks = (candidates: ReadonlyArray<Song>) =>
       Array.getSomes(
@@ -478,6 +555,7 @@ export const catalog = (origin: string) =>
       albums: publicAlbums,
       singles,
       maybeCollectUrl,
+      neighbors: Array.map(neighbors, ({ origin, name }) => ({ origin, name })),
     }
     return result
   })
@@ -502,4 +580,197 @@ export const songLink = (songId: SongId, origin: string) =>
       url: `${origin}${songPagePath(song.id)}`,
       shows,
     }
+  })
+
+// NEIGHBORS
+// NOTE: Adding or checking a neighbor reads its Open Doors manifest, so only
+// sites that speak the contract can be neighbors, and the name shown is the
+// one the neighbor gave itself. The read is I/O, not CPU, so it fits the free
+// plan's budget; it is capped in time and size all the same.
+
+const MANIFEST_TIMEOUT = Duration.seconds(8)
+const MAX_MANIFEST_BYTES = 64 * 1024
+
+export class NeighborUnreadable extends Data.TaggedError('NeighborUnreadable')<{
+  readonly message: string
+}> {}
+
+interface ReadManifest {
+  readonly manifest: Manifest
+  // Where the manifest really came from, after any redirect.
+  readonly origin: string
+}
+
+const unreadable = (message: string) => new NeighborUnreadable({ message })
+
+const fetchManifest = (origin: string) =>
+  Effect.tryPromise({
+    try: signal =>
+      fetch(manifestUrl(origin), {
+        headers: { accept: 'application/json' },
+        redirect: 'follow',
+        signal,
+      }),
+    catch: () => unreadable(`Couldn’t reach ${origin}.`),
+  }).pipe(
+    Effect.timeout(MANIFEST_TIMEOUT),
+    Effect.mapError(error =>
+      error instanceof NeighborUnreadable
+        ? error
+        : unreadable(`${origin} took too long to answer.`),
+    ),
+  )
+
+export const readManifest = (origin: string) =>
+  Effect.gen(function* () {
+    const response = yield* fetchManifest(origin)
+    const notAudetic = unreadable(
+      `${origin} isn’t an Audetic site, or it runs a version from before Audetic Takes 0.4.`,
+    )
+    if (response.status === 404) {
+      return yield* notAudetic
+    }
+    if (!response.ok) {
+      return yield* unreadable(
+        `${origin} answered with an error (${response.status}).`,
+      )
+    }
+    if (
+      Number(response.headers.get('content-length') ?? 0) > MAX_MANIFEST_BYTES
+    ) {
+      return yield* notAudetic
+    }
+    const text = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: () => unreadable(`Couldn’t read ${origin}.`),
+    })
+    if (text.length > MAX_MANIFEST_BYTES) {
+      return yield* notAudetic
+    }
+    const manifest = yield* Effect.try({
+      try: () => decodeManifest(JSON.parse(text)),
+      catch: () => notAudetic,
+    })
+    const finalOrigin = Option.getOrElse(
+      normalizeOrigin(response.url === '' ? origin : response.url),
+      () => origin,
+    )
+    const read: ReadManifest = { manifest, origin: finalOrigin }
+    return read
+  })
+
+export const listNeighbors = Store.use(store => store.listNeighbors)
+
+const sameSite = (left: string, right: string): boolean =>
+  Option.exists(normalizeOrigin(left), origin =>
+    Option.contains(normalizeOrigin(right), origin),
+  )
+
+// `url` is whatever the artist typed or pasted: a bare host, a site link or a
+// song link. `ownOrigin` is this site's, which can't be its own neighbor.
+export const addNeighbor = (url: string, ownOrigin: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const maybeOrigin = normalizeOrigin(url)
+    if (Option.isNone(maybeOrigin)) {
+      return yield* new Invalid({
+        message: 'Paste the address of an Audetic site, such as mara.band.',
+      })
+    }
+    const neighbors = yield* store.listNeighbors
+    const refuse = (origin: string): Option.Option<Invalid | Conflict> =>
+      sameSite(origin, ownOrigin)
+        ? Option.some(new Invalid({ message: 'That’s your own site.' }))
+        : Array.some(neighbors, neighbor => sameSite(neighbor.origin, origin))
+          ? Option.some(
+              new Conflict({ message: 'That site is already a neighbor.' }),
+            )
+          : Option.none()
+    const refusal = refuse(maybeOrigin.value)
+    if (Option.isSome(refusal)) {
+      return yield* refusal.value
+    }
+    if (neighbors.length >= MAX_NEIGHBORS) {
+      return yield* new Invalid({
+        message: `You can list up to ${MAX_NEIGHBORS} neighbors.`,
+      })
+    }
+    const read = yield* readManifest(maybeOrigin.value).pipe(
+      Effect.mapError(({ message }) => new Invalid({ message })),
+    )
+    const redirected = refuse(read.origin)
+    if (read.origin !== maybeOrigin.value && Option.isSome(redirected)) {
+      return yield* redirected.value
+    }
+    const now = yield* Clock.currentTimeMillis
+    return yield* store.addNeighbor(read.origin, {
+      name: String.trim(read.manifest.name) || read.origin,
+      verifiedAt: now,
+      listsBack: listsNeighbor(read.manifest, ownOrigin),
+    })
+  })
+
+export const removeNeighbor = (origin: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const neighbors = yield* store.listNeighbors
+    const maybeNeighbor = Array.findFirst(neighbors, neighbor =>
+      sameSite(neighbor.origin, origin),
+    )
+    if (Option.isNone(maybeNeighbor)) {
+      return yield* new NotFound({ resource: 'neighbor' })
+    }
+    yield* store.removeNeighbor(maybeNeighbor.value.origin)
+  })
+
+// `origins` must name every neighbor exactly once, in the new order.
+export const arrangeNeighbors = (origins: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const neighbors = yield* store.listNeighbors
+    const ordered = Array.map(origins, origin =>
+      Array.findFirst(neighbors, neighbor => sameSite(neighbor.origin, origin)),
+    )
+    const stored = Array.map(
+      Array.getSomes(ordered),
+      neighbor => neighbor.origin,
+    )
+    const isPermutation =
+      Array.every(ordered, Option.isSome) &&
+      new Set(stored).size === neighbors.length &&
+      stored.length === neighbors.length
+    if (!isPermutation) {
+      return yield* new Invalid({
+        message: 'List every neighbor exactly once, in the order you want.',
+      })
+    }
+    yield* store.arrangeNeighbors(stored)
+    return yield* store.listNeighbors
+  })
+
+// Reads every neighbor's manifest again, to pick up new names and whether
+// they list this site back. A neighbor that can't be read keeps what it had;
+// its verifiedAt shows when it last answered.
+export const checkNeighbors = (ownOrigin: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const neighbors = yield* store.listNeighbors
+    yield* Effect.forEach(
+      neighbors,
+      neighbor =>
+        readManifest(neighbor.origin).pipe(
+          Effect.flatMap(read =>
+            Effect.flatMap(Clock.currentTimeMillis, now =>
+              store.recordNeighborCheck(neighbor.origin, {
+                name: String.trim(read.manifest.name) || neighbor.name,
+                verifiedAt: now,
+                listsBack: listsNeighbor(read.manifest, ownOrigin),
+              }),
+            ),
+          ),
+          Effect.catchTag('NeighborUnreadable', () => Effect.void),
+        ),
+      { concurrency: 4, discard: true },
+    )
+    return yield* store.listNeighbors
   })
