@@ -17,6 +17,8 @@ Audetic Takes is one product in the Audetic suite. One deployment serves one art
 - **Take**: one recording of a song (the spec calls it an _iteration_). Numbered per song: TK 01, TK 02, and so on.
 - **Primary take**: the take that represents a song in playlists and on the public page.
 - **Release status**: `Private`, `Shadow` or `Released`. The UI calls `Shadow` a **Teaser**: it is listed publicly but greyed out and unplayable.
+- **Evolution**: the takes of a released song that the artist chose to share, played in order up to the primary take, each with an optional public **liner note**. Fans can stream them but not download them.
+- **Neighbor**: another Audetic site the artist links to. Neighbors form a webring that Tapes Explore walks two hops deep.
 - **Lyric version**: an immutable snapshot. Saving lyrics always adds a version and never edits one.
 - **Viewer**: who is looking. `Artist` (credentials from deploy secrets), `Fan` (a row in `fans`) or `Visitor`.
 - **Deck**: the recorder (`src/deck.ts`). **Stash**: the on-device IndexedDB outbox for takes that are not uploaded yet (`src/stash.ts`).
@@ -50,10 +52,12 @@ Artists run forks. Every push to `main` that passes CI is released automatically
 
 ## Open Doors (public contract)
 
-Other apps read each Takes site through **Open Doors**: `/.well-known/audetic.json` (manifest), `/api/catalog`, `/feed.xml`, `/listen/:songId/audio` (redirects to the primary take) and public take audio. They are served from `src/worker/openDoors.ts`. **Audetic Tapes** is the fan app that reads them. It lives in its own repository, and its Locker relay runs at `tapes.audetic.link` / `locker.audetic.link`.
+Other apps read each Takes site through **Open Doors**: `/.well-known/audetic.json` (manifest), `/api/catalog`, `/feed.xml`, `/listen/:songId/audio` (redirects to the primary take) and public take audio. They are served from `src/worker/openDoors.ts`. **Audetic Tapes** is the fan app that reads them. It lives in its own repository, and its Locker relay is served from the same origin under `tapes.audetic.link/l/*`.
 
 - The contract is `packages/open-doors` (`@audetic/open-doors`, a Bun workspace package): wire schemas, paths, Tapes link builders and JSON fixtures. Change the contract there first. **Additive only**: never rename or remove a manifest or catalog field. Add a fixture for each new shape and keep the old ones, because they stand for forks that haven't updated yet. `src/worker/openDoors.test.ts` checks what the Worker sends against the contract.
-- Who may hear a take is decided in exactly one place, `Studio.takeVisibility`. The audio route, the catalog and the CORS headers all follow it. Public responses get `Access-Control-Allow-Origin: *` and never `Allow-Credentials`. A response authorized by the artist's session, an agent key or a signed link gets no CORS headers.
+- Who may hear a take is decided in exactly one place, `takeVisibility` in `src/shared/visibility.ts` (re-exported as `Studio.takeVisibility`; the studio UI uses it to preview what fans hear). A take is `Primary`, `Evolution` or `Private`. The audio route, the catalog, the cache headers and the CORS headers all follow it. `Evolution` takes are public but stream-only: `?download` is refused unless the artist asks. Public responses get `Access-Control-Allow-Origin: *` and never `Allow-Credentials`. A response authorized by the artist's session, an agent key or a signed link gets no CORS headers.
+- **Evolution** (`takes.shared_at`, `takes.liner_note`): the artist opts each take in. A shared take is public only while its song is `Released`; `shared_at` is never backfilled, so nothing turns public on upgrade. Labels stay private; liner notes are public. The catalog lists `evolution` on a `Playable` track only when some non-primary take is shared.
+- **Neighbors** (`neighbors` table): artist-curated links to other Audetic sites, published in the manifest and catalog `neighbors`. Adding one reads its manifest from the Worker (`Studio.readManifest`: timeout, size cap, redirects followed to the final origin). `walkNeighbors` in the contract package is the two-hop walk Tapes Explore runs on the device; there is no central index.
 - `TAPES_URL` is optional. Unset means `DEFAULT_TAPES_URL`, and `off` hides the **+ Tapes** link.
 
 ## Agent access

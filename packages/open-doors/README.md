@@ -8,19 +8,27 @@ It holds Effect Schemas for the wire shapes, the paths and link builders, and JS
 
 All of these are public `GET`s with `Access-Control-Allow-Origin: *` and never `Allow-Credentials`.
 
-| Path                        | What                                                                                                                                                                   |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/.well-known/audetic.json` | The `Manifest`: name, tagline, origin, catalog and feed URLs, neighbors, `evolution`, software name and version. Cached for an hour.                                   |
-| `/api/catalog`              | The `Catalog`: profile, albums and singles. Released songs are `Playable` (with their primary take and, from Takes v0.4, `maybeReleasedAt`); teasers are `ComingSoon`. |
-| `/feed.xml`                 | RSS 2.0 with the Podcasting 2.0 namespace (`podcast:medium` `music`). One item per released song, GUID `<origin>/song/<songId>`.                                       |
-| `/listen/<songId>/audio`    | The song's audio right now: a short-lived redirect to its primary take. Only for released songs.                                                                       |
-| `/api/takes/<takeId>/audio` | A public take's audio, with HTTP range support. Cross-origin reads get `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag` exposed.                          |
+| Path                        | What                                                                                                                                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/.well-known/audetic.json` | The `Manifest`: name, tagline, origin, catalog and feed URLs, neighbors, `evolution`, software name and version. Cached for an hour.                                                                            |
+| `/api/catalog`              | The `Catalog`: profile, albums, singles and (from v0.5) `neighbors`. Released songs are `Playable` (with their primary take, from v0.4 `maybeReleasedAt`, and from v0.5 `evolution`); teasers are `ComingSoon`. |
+| `/feed.xml`                 | RSS 2.0 with the Podcasting 2.0 namespace (`podcast:medium` `music`). One item per released song, GUID `<origin>/song/<songId>`.                                                                                |
+| `/listen/<songId>/audio`    | The song's audio right now: a short-lived redirect to its primary take. Only for released songs.                                                                                                                |
+| `/api/takes/<takeId>/audio` | A public take's audio, with HTTP range support. Cross-origin reads get `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag` exposed.                                                                   |
 
-A take is public only when its song is Released and it is the song's primary take. Anything else answers 404 with no CORS headers.
+A take is public only when its song is Released and it is either the song's primary take or a take the artist shared in the song's Evolution. Evolution takes are stream-only: `?download` answers 403, and they are cached for an hour rather than a day. Anything else answers 404 with no CORS headers.
+
+## Evolution
+
+`Playable.evolution` lists the takes fans may hear, oldest first by take number, ending at (or passing through) the primary take, which has `isPrimary: true`. Each has `takeId`, `number`, `recordedAt`, `maybeDurationMs` and `maybeLinerNote`. It is empty (or missing, on sites before v0.5) unless the artist shared at least one non-primary take. `evolutionOf(track)` reads it with the default applied. The manifest's `evolution` is `true` when any song has one.
+
+## Neighbors
+
+The manifest and catalog list `neighbors`, each `{ origin, name }`, in the artist's order. They make a webring with no central index: `walkNeighbors({ from, readManifest })` walks it breadth-first, two hops by default, reading each manifest at most once (and none for the outer ring). Each `ExploredSite` says how far it is, who listed it, and whether a pair list each other (`mutualWith`). Bring your own `readManifest` (for Tapes, a `fetch` of `manifestUrl(origin)`); sites that fail to load are collected in `unreachable`, never thrown. `normalizeOrigin(input)` turns `mara.band` or a pasted page link into `https://mara.band`, and `listsNeighbor(manifest, origin)` checks a listing.
 
 ## Links into Tapes
 
-`collectSiteUrl(tapesUrl, origin)` and `collectSongUrl(tapesUrl, origin, songId)` build `https://tapes.audetic.link/c?site=<origin>[&song=<songId>]`. `DEFAULT_TAPES_URL` is Mat's Tapes. A site can point its links at another Tapes (`TAPES_URL`) or turn them off.
+`collectSiteUrl(tapesUrl, origin)` and `collectSongUrl(tapesUrl, origin, songId)` build `https://tapes.audetic.link/c?site=<origin>[&song=<songId>]`. `collectEvolutionUrl(tapesUrl, origin, songId)` adds `&tape=evolution`, asking Tapes to collect the song's Evolution as a tape. `DEFAULT_TAPES_URL` is Mat's Tapes. A site can point its links at another Tapes (`TAPES_URL`) or turn them off.
 
 ## Changing the contract
 
