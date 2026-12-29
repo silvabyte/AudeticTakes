@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - When a fan downloads a released song, the file name no longer includes your private take label. It's named like `Night Drive - TK 03.wav`. You still get the label in your own downloads.
+- The app still opens without a connection after your site has had a brief error. Before, the error page could be saved in place of the app.
 
 You don't need to change anything. To send the **+ Tapes** link to a different Tapes, or hide it, see `TAPES_URL` in the README.
 

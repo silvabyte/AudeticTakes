@@ -39,13 +39,17 @@ self.addEventListener('fetch', event => {
   }
 
   // A song link's page carries that song's preview tags, so it never stands
-  // in for the app shell.
+  // in for the app shell. Neither does anything that isn't the app's page,
+  // such as the podcast feed or an error.
   if (request.mode === 'navigate') {
     const isShell = !url.pathname.startsWith('/listen/')
     event.respondWith(
       fetch(request)
         .then(response => {
-          if (isShell) {
+          const isPage = (response.headers.get('content-type') ?? '').includes(
+            'text/html',
+          )
+          if (isShell && response.ok && isPage) {
             const copy = response.clone()
             caches.open(CACHE).then(cache => cache.put('/', copy))
           }
