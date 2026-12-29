@@ -799,7 +799,7 @@ export const readManifest = (origin: string) =>
       ),
     )
     const notAudetic = unreadable(
-      `${origin} isn’t an Audetic site, or it runs a version from before Audetic Takes 0.4.`,
+      `${origin} isn’t an Audetic site, or it needs to update Audetic Takes first.`,
     )
     return yield* Match.value(fetched).pipe(
       Match.tagsExhaustive({

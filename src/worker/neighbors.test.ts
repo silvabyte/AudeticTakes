@@ -445,3 +445,71 @@ describe('checking neighbors', () => {
     expect(manifest.neighbors[0]?.name).toHaveLength(100)
   })
 })
+
+describe('with the artist’s own domain (SITE_DOMAIN)', () => {
+  const DOMAIN_ORIGIN = 'https://wrens.band'
+
+  // NOTE: Requests still come in on SITE_ORIGIN, the way Setup is often
+  // opened from the workers.dev address after a domain is attached.
+  beforeEach(async () => {
+    site = testSite({ SITE_DOMAIN: 'wrens.band' })
+    artistCookie = await site.signInAsArtist()
+  })
+
+  it('counts a neighbor that lists the domain as listing this site', async () => {
+    remote['https://kelp.example'] = manifestOf(
+      'https://kelp.example',
+      'Kelp',
+      [DOMAIN_ORIGIN],
+    )
+    expect(await (await add('kelp.example')).json()).toMatchObject({
+      listsBack: true,
+    })
+    expect(await (await add('mara.band')).json()).toMatchObject({
+      listsBack: true,
+    })
+    expect(await (await add('lowtide.workers.dev')).json()).toMatchObject({
+      listsBack: false,
+    })
+  })
+
+  it('refuses the domain and the address in use as this site', async () => {
+    for (const own of [
+      'wrens.band',
+      'https://WRENS.band/listen/x',
+      SITE_ORIGIN,
+    ]) {
+      const response = await add(own)
+      expect(response.status).toBe(422)
+      expect(await response.text()).toContain('your own site')
+    }
+    expect(fetched).toEqual([])
+  })
+
+  it('publishes the domain as this site’s address', async () => {
+    const manifest = decodeManifest(
+      await (await site.fetchPath('/.well-known/audetic.json')).json(),
+    )
+    expect(manifest.url).toBe(DOMAIN_ORIGIN)
+    expect(manifest.catalog).toBe(`${DOMAIN_ORIGIN}/api/catalog`)
+    expect(manifest.feed).toBe(`${DOMAIN_ORIGIN}/feed.xml`)
+    const catalog = await (await site.fetchPath('/api/catalog')).json()
+    expect(catalog).toHaveProperty(
+      'maybeCollectUrl',
+      `https://tapes.audetic.link/c?site=${encodeURIComponent(DOMAIN_ORIGIN)}`,
+    )
+    const feed = await (await site.fetchPath('/feed.xml')).text()
+    expect(feed).toContain(`<link>${DOMAIN_ORIGIN}/</link>`)
+    expect(feed).not.toContain(SITE_ORIGIN)
+  })
+
+  it('sends Open Doors reads on www to the bare domain', async () => {
+    const response = await site.send(
+      'https://www.wrens.band/.well-known/audetic.json',
+    )
+    expect(response.status).toBe(301)
+    expect(response.headers.get('location')).toBe(
+      `${DOMAIN_ORIGIN}/.well-known/audetic.json`,
+    )
+  })
+})

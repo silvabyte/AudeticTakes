@@ -61,6 +61,7 @@ Other apps read each Takes site through **Open Doors**: `/.well-known/audetic.js
 - **Evolution** (`takes.shared_at`, `takes.liner_note`): the artist opts each take in. A shared take is public only while its song is `Released`; `shared_at` is never backfilled, so nothing turns public on upgrade. Labels stay private; liner notes are public. The catalog lists `evolution` on a `Playable` track only when some non-primary take is shared.
 - **Neighbors** (`neighbors` table): artist-curated links to other Audetic sites, published in the manifest and catalog `neighbors`. Adding one reads its manifest from the Worker (`Studio.readManifest`: timeout, size cap, redirects followed to the final origin). `walkNeighbors` in the contract package is the two-hop walk Tapes Explore runs on the device; there is no central index.
 - `TAPES_URL` is optional. Unset means `DEFAULT_TAPES_URL`, and `off` hides the **+ Tapes** link.
+- Public addresses (the catalog's Tapes link, the manifest, the feed, song links) come from `linkOrigin` in `src/worker/requestOrigin.ts`: the artist's `SITE_DOMAIN` when set, else the request's origin. Neighbor checks ("that's your own site", "lists you") use `ownOrigins`, which holds both.
 
 ## Agent access
 
