@@ -1,0 +1,23 @@
+{
+  "profile": {
+    "name": "The Wrens",
+    "tagline": "Songs from the harbour",
+    "bio": "Three friends, one van, a lot of ferries.",
+    "links": [
+      { "label": "", "url": "https://instagram.com/wrens" },
+      { "label": "Booking", "url": "mailto:book@wrens.example" }
+    ],
+    "maybePhotoUrl": "/api/photos/photo-1"
+  },
+  "albums": [],
+  "singles": [
+    {
+      "_tag": "Playable",
+      "songId": "song-3",
+      "takeId": "take-7",
+      "title": "Sea Glass Heart",
+      "maybeDurationMs": 95000
+    },
+    { "_tag": "ComingSoon", "songId": "song-4", "title": "Ebb" }
+  ]
+}

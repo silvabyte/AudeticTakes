@@ -221,7 +221,13 @@ describe('the catalog', () => {
     expect(decode(fixtures['catalog']).singles).toHaveLength(1)
     expect(decode(fixtures['catalog']).neighbors).toEqual([])
     expect(decode(fixtures['catalogV05']).neighbors).toHaveLength(2)
-    for (const name of ['catalog', 'catalogV03', 'catalogV05']) {
+    expect(decode(fixtures['catalog']).profile.bio).toBe('')
+    for (const name of [
+      'catalog',
+      'catalogV03',
+      'catalogBandPage',
+      'catalogV05',
+    ]) {
       expect(() => decodeCatalog(fixtures[name])).not.toThrow()
     }
   })
@@ -355,7 +361,7 @@ describe('release dates', () => {
 
   it('are filled in for songs released before the migration', async () => {
     const db = fakeD1({
-      '0003_released_at.sql': before =>
+      '0004_released_at.sql': before =>
         before.exec(
           `INSERT INTO songs (id, title, status, created_at, updated_at) VALUES
              ('a', 'Out', 'Released', 0, 42), ('b', 'Soon', 'Shadow', 0, 43)`,

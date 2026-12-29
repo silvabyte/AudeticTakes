@@ -61,11 +61,41 @@ export const CatalogAlbum = Schema.Struct({
 })
 export type CatalogAlbum = typeof CatalogAlbum.Type
 
+// A link to the artist elsewhere: a social profile, a store, a booking
+// email (`mailto:`). `label` may be empty; readers then name the link from
+// its URL.
+export const ProfileLink = Schema.Struct({
+  label: Schema.String,
+  url: Schema.String,
+})
+export type ProfileLink = typeof ProfileLink.Type
+
+// `bio`, `links` and `maybePhotoUrl` are missing from sites older than Takes
+// v0.4.
 export const Profile = Schema.Struct({
   name: Schema.String,
   tagline: Schema.String,
+  // Plain text, up to 1000 characters. May hold line breaks.
+  bio: Schema.optionalKey(Schema.String),
+  // In the artist's order.
+  links: Schema.optionalKey(Schema.Array(ProfileLink)),
+  // The band photo: a path on the site's origin, such as /api/photos/<id>.
+  // Read it with photoUrlOf. A new photo gets a new path, so it can be cached
+  // for good.
+  maybePhotoUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type Profile = typeof Profile.Type
+
+// The band photo's full URL, or null when the site has none (or predates
+// photos). `origin` is the site's, such as https://wrens.example.
+export const photoUrlOf = (profile: Profile, origin: string): string | null => {
+  const path = profile.maybePhotoUrl ?? null
+  if (path === null || !URL.canParse(path, origin)) {
+    return null
+  }
+  const url = new URL(path, origin)
+  return /^https?:$/.test(url.protocol) ? url.href : null
+}
 
 export const Catalog = Schema.Struct({
   profile: Profile,

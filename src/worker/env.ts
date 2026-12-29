@@ -14,6 +14,9 @@ export interface WorkerEnv {
   // Where the public page's Collect links send fans. Optional: see
   // resolveTapesUrl in ./studio.ts.
   readonly TAPES_URL?: string
+  // NOTE: The artist's own domain, such as "example.com", or empty. See
+  // ../shared/siteDomain.ts.
+  readonly SITE_DOMAIN?: string
 }
 
 export class Env extends Context.Service<Env, WorkerEnv>()(

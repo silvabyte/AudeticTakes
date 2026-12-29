@@ -368,7 +368,7 @@ describe('sharing a take', () => {
 describe('the migration', () => {
   it('shares none of the takes that already exist', async () => {
     const db = fakeD1({
-      '0004_evolution.sql': before => {
+      '0005_evolution.sql': before => {
         before.exec(
           `INSERT INTO songs (id, title, status, primary_take_id, created_at, updated_at)
              VALUES ('s', 'Out', 'Released', 't2', 0, 0)`,

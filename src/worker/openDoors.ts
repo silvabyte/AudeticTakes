@@ -35,7 +35,7 @@ import {
   type TakeId,
   publicTracks,
 } from '../shared/domain'
-import { requestOrigin } from './requestOrigin'
+import { linkOrigin, requestOrigin } from './requestOrigin'
 import { Store } from './store'
 import * as Studio from './studio'
 
@@ -115,7 +115,7 @@ export const manifestFor = (catalog: Catalog, origin: string): Manifest => ({
 })
 
 const serveManifest = Effect.gen(function* () {
-  const origin = yield* requestOrigin
+  const origin = yield* linkOrigin
   const manifest = manifestFor(yield* Studio.catalog(origin), origin)
   return HttpServerResponse.jsonUnsafe(manifest, {
     headers: { ...publicCorsHeaders, 'cache-control': 'public, max-age=3600' },
@@ -278,7 +278,7 @@ export const renderFeed = (
 }
 
 const serveFeed = Effect.gen(function* () {
-  const origin = yield* requestOrigin
+  const origin = yield* linkOrigin
   const store = yield* Store
   const [catalog, takes] = yield* Effect.all(
     [Studio.catalog(origin), store.listAllTakes],

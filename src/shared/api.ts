@@ -14,6 +14,7 @@ import {
   MailingAddress,
   Neighbor,
   Profile,
+  ProfileLink,
   RecorderSettings,
   ReleaseStatus,
   Song,
@@ -100,6 +101,17 @@ export type AlbumChanges = typeof AlbumChanges.Type
 
 export const LyricsDraft = Schema.Struct({ body: Schema.String })
 export type LyricsDraft = typeof LyricsDraft.Type
+
+// NOTE: The photo is set through its own route (`profilePhotoPath`), so a
+// profile save never touches it. `bio` and `links` may be left out, which
+// keeps what is saved; `links` replaces the whole list.
+export const ProfileDraft = Schema.Struct({
+  name: Schema.String,
+  tagline: Schema.String,
+  bio: Schema.optionalKey(Schema.String),
+  links: Schema.optionalKey(Schema.Array(ProfileLink)),
+})
+export type ProfileDraft = typeof ProfileDraft.Type
 
 export const AgentKeyDraft = Schema.Struct({ name: Schema.String })
 
@@ -211,9 +223,15 @@ export class StudioGroup extends HttpApiGroup.make('studio')
   )
   .add(
     HttpApiEndpoint.put('updateProfile', '/profile', {
-      payload: Profile,
+      payload: ProfileDraft,
       success: Profile,
       error: [...ArtistOnly, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete('removeProfilePhoto', '/profile/photo', {
+      success: Profile,
+      error: ArtistOnly,
     }),
   )
   .add(
@@ -309,6 +327,26 @@ export type UploadedTake = typeof UploadedTake.Type
 export const takeUploadPath = '/api/takes'
 export const takeAudioPath = (takeId: TakeId): string =>
   `/api/takes/${encodeURIComponent(takeId)}/audio`
+
+// PROFILE PHOTO
+// NOTE: Like audio, the photo's bytes bypass the JSON API. The artist PUTs
+// the image as the request body; anyone can GET it at the profile's
+// `maybePhotoUrl`.
+
+export const profilePhotoPath = '/api/profile/photo'
+export const photoPathPrefix = '/api/photos/'
+
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024
+export const PHOTO_MIME_TYPES: ReadonlyArray<string> = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]
+
+// FAN EXPORT
+// NOTE: The fan list as a CSV file download, for a mailing tool.
+
+export const fansCsvPath = '/api/fans.csv'
 
 // AGENT ACCESS
 // NOTE: Served by the Worker for AI agents. The Setup page shows these as full

@@ -11,7 +11,7 @@ import {
   signIn,
   signOut,
 } from './auth'
-import { requestOrigin } from './requestOrigin'
+import { linkOrigin, ownOrigins } from './requestOrigin'
 import * as Studio from './studio'
 
 const SessionHandlers = HttpApiBuilder.group(AudeticApi, 'session', handlers =>
@@ -25,9 +25,7 @@ const SessionHandlers = HttpApiBuilder.group(AudeticApi, 'session', handlers =>
 )
 
 const PublicHandlers = HttpApiBuilder.group(AudeticApi, 'public', handlers =>
-  handlers.handle('catalog', () =>
-    Effect.flatMap(requestOrigin, Studio.catalog),
-  ),
+  handlers.handle('catalog', () => Effect.flatMap(linkOrigin, Studio.catalog)),
 )
 
 const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
@@ -69,6 +67,9 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
     .handle('updateProfile', ({ payload }) =>
       Effect.andThen(requireArtist, Studio.updateProfile(payload)),
     )
+    .handle('removeProfilePhoto', () =>
+      Effect.andThen(requireArtist, Studio.removePhoto),
+    )
     .handle('recorderSettings', () =>
       Effect.andThen(requireArtist, Studio.recorderSettings),
     )
@@ -82,8 +83,8 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
     .handle('addNeighbor', ({ payload }) =>
       Effect.andThen(
         requireArtist,
-        Effect.flatMap(requestOrigin, origin =>
-          Studio.addNeighbor(payload.url, origin),
+        Effect.flatMap(ownOrigins, origins =>
+          Studio.addNeighbor(payload.url, origins),
         ),
       ),
     )
@@ -96,7 +97,7 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
     .handle('checkNeighbors', () =>
       Effect.andThen(
         requireArtist,
-        Effect.flatMap(requestOrigin, Studio.checkNeighbors),
+        Effect.flatMap(ownOrigins, Studio.checkNeighbors),
       ),
     ),
 )

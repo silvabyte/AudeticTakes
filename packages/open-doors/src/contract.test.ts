@@ -18,6 +18,7 @@ import {
   listsNeighbor,
   manifestUrl,
   normalizeOrigin,
+  photoUrlOf,
   siteName,
   songAudioPath,
   songPagePath,
@@ -73,6 +74,40 @@ describe('the catalog', () => {
   })
 })
 
+describe('the band page', () => {
+  it('decodes the profile a v0.4 site sends, with the photo made absolute', () => {
+    const { profile } = decodeCatalog(fixtures['catalogBandPage'])
+    expect(profile.bio).toBe('Three friends, one van, a lot of ferries.')
+    expect(profile.links).toHaveLength(2)
+    expect(photoUrlOf(profile, 'https://wrens.example')).toBe(
+      'https://wrens.example/api/photos/photo-1',
+    )
+  })
+
+  it('is absent from older sites', () => {
+    for (const name of ['catalog', 'catalogV03', 'catalogV05']) {
+      const { profile } = decodeCatalog(fixtures[name])
+      expect(profile.bio).toBeUndefined()
+      expect(photoUrlOf(profile, 'https://wrens.example')).toBeNull()
+    }
+  })
+
+  it('never makes a photo URL from anything but a web address', () => {
+    const profile = (maybePhotoUrl: string | null) => ({
+      name: 'x',
+      tagline: '',
+      maybePhotoUrl,
+    })
+    expect(photoUrlOf(profile(null), 'https://wrens.example')).toBeNull()
+    expect(
+      photoUrlOf(profile('javascript:alert(1)'), 'https://wrens.example'),
+    ).toBeNull()
+    expect(
+      photoUrlOf(profile('https://cdn.example/p.jpg'), 'https://wrens.example'),
+    ).toBe('https://cdn.example/p.jpg')
+  })
+})
+
 describe('evolution', () => {
   it('decodes a v0.5 catalog, oldest take first with the primary marked', () => {
     const catalog = decodeCatalog(fixtures['catalogV05'])
@@ -89,7 +124,7 @@ describe('evolution', () => {
   })
 
   it('is empty for catalogs from older sites', () => {
-    for (const name of ['catalog', 'catalogV03']) {
+    for (const name of ['catalog', 'catalogV03', 'catalogBandPage']) {
       const catalog = decodeCatalog(fixtures[name])
       expect(catalogTracks(catalog).flatMap(evolutionOf)).toEqual([])
       expect(catalog.neighbors).toBeUndefined()

@@ -118,9 +118,29 @@ export type Library = typeof Library.Type
 
 // PROFILE
 
+// NOTE: A link is only a label and a URL. Its platform (and icon) comes from
+// the URL's hostname when it is shown; see ./links.ts.
+export const ProfileLink = Schema.Struct({
+  label: Schema.String,
+  url: Schema.String,
+})
+export type ProfileLink = typeof ProfileLink.Type
+
+export const MAX_BIO_LENGTH = 1000
+
+// `maybePhotoUrl` is a path on this app's origin, a new one for every photo,
+// so the image can be cached for good. The bio, links and photo are absent
+// from catalogs older than v0.4, which read as none.
 export const Profile = Schema.Struct({
   name: Schema.String,
   tagline: Schema.String,
+  bio: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
+  links: Schema.Array(ProfileLink).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
+  maybePhotoUrl: Schema.OptionFromNullOr(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 })
 export type Profile = typeof Profile.Type
 
