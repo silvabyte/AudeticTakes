@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Neighbors end to end, through the real Worker handler: adding a site reads
+// Friends end to end, through the real Worker handler: adding a site reads
 // its Open Doors manifest (outbound fetch stubbed here), and the list is
 // published in this site's manifest and catalog, in the artist's order.
 
@@ -20,7 +20,7 @@ import {
   decodeManifest,
 } from '@audetic/open-doors'
 
-import { MAX_NEIGHBORS, Neighbor } from '../shared/domain'
+import { MAX_FRIENDS, Friend } from '../shared/domain'
 import * as Studio from './studio'
 import { SITE_ORIGIN, polyfillTimingSafeEqual, testSite } from './testWorker'
 
@@ -29,7 +29,7 @@ type Site = ReturnType<typeof testSite>
 const manifestOf = (
   origin: string,
   name: string,
-  neighbors: ReadonlyArray<string> = [],
+  friends: ReadonlyArray<string> = [],
 ): Manifest => ({
   v: 1,
   name,
@@ -37,7 +37,7 @@ const manifestOf = (
   url: origin,
   catalog: `${origin}/api/catalog`,
   feed: `${origin}/feed.xml`,
-  neighbors: neighbors.map(neighbor => ({ origin: neighbor, name: 'x' })),
+  friends: friends.map(friend => ({ origin: friend, name: 'x' })),
   evolution: false,
   software: { name: 'audetic-takes', version: '0.5.0' },
 })
@@ -109,16 +109,16 @@ const api = (
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
 
-const add = (url: string) => api('/neighbors', 'POST', { url })
+const add = (url: string) => api('/friends', 'POST', { url })
 
-const decodeNeighbors = Schema.decodeUnknownSync(Schema.Array(Neighbor))
+const decodeFriends = Schema.decodeUnknownSync(Schema.Array(Friend))
 
 const origins = async () =>
-  decodeNeighbors(await (await api('/neighbors', 'GET')).json()).map(
-    neighbor => neighbor.origin,
+  decodeFriends(await (await api('/friends', 'GET')).json()).map(
+    friend => friend.origin,
   )
 
-describe('adding a neighbor', () => {
+describe('adding a friend', () => {
   it('reads its manifest for its name and whether it lists this site', async () => {
     const response = await add('  Mara.Band/listen/some-song ')
     expect(response.status).toBe(200)
@@ -176,14 +176,14 @@ describe('adding a neighbor', () => {
     expect(JSON.stringify(await response.json())).toContain('Couldn’t reach')
   })
 
-  it('refuses a site that is already a neighbor, however it is written', async () => {
+  it('refuses a site that is already a friend, however it is written', async () => {
     await add('mara.band')
     const again = await add('https://MARA.band/')
     expect(again.status).toBe(409)
     expect(fetched).toHaveLength(1)
   })
 
-  it('refuses a site that redirects to one that is already a neighbor', async () => {
+  it('refuses a site that redirects to one that is already a friend', async () => {
     await add('kelp.example')
     remote['https://old.example'] = () =>
       redirectTo('https://kelp.example/.well-known/audetic.json')
@@ -223,17 +223,17 @@ describe('adding a neighbor', () => {
     expect(await origins()).toEqual([])
   })
 
-  it('keeps a neighbor’s name to one short, plain line', async () => {
+  it('keeps a friend’s name to one short, plain line', async () => {
     remote['https://loud.example'] = {
       ...manifestOf('https://loud.example', ''),
       name: `  Loud\u202E\u0000 ${'!'.repeat(500)}\n`,
     }
-    const neighbor = Schema.decodeUnknownSync(Neighbor)(
+    const friend = Schema.decodeUnknownSync(Friend)(
       await (await add('loud.example')).json(),
     )
-    expect(neighbor.name.startsWith('Loud !!!')).toBe(true)
-    expect([...neighbor.name]).toHaveLength(100)
-    expect(neighbor.name).not.toMatch(/[\u0000-\u001f\u202e]/)
+    expect(friend.name.startsWith('Loud !!!')).toBe(true)
+    expect([...friend.name]).toHaveLength(100)
+    expect(friend.name).not.toMatch(/[\u0000-\u001f\u202e]/)
 
     remote['https://blank.example'] = {
       ...manifestOf('https://blank.example', ''),
@@ -253,10 +253,10 @@ describe('adding a neighbor', () => {
     expect(await origins()).toEqual(['https://mara.band'])
   })
 
-  it(`stops at ${MAX_NEIGHBORS}`, async () => {
-    for (const index of Array.from({ length: MAX_NEIGHBORS }, (_, i) => i)) {
+  it(`stops at ${MAX_FRIENDS}`, async () => {
+    for (const index of Array.from({ length: MAX_FRIENDS }, (_, i) => i)) {
       await site.exec(
-        `INSERT INTO neighbors (origin, name, position, added_at) VALUES (?, 'n', ?, 0)`,
+        `INSERT INTO friends (origin, name, position, added_at) VALUES (?, 'n', ?, 0)`,
         `https://n${index}.example`,
         index + 1,
       )
@@ -266,18 +266,18 @@ describe('adding a neighbor', () => {
 
   it('is something only the artist can do', async () => {
     expect(
-      (await api('/neighbors', 'POST', { url: 'mara.band' }, '')).status,
+      (await api('/friends', 'POST', { url: 'mara.band' }, '')).status,
     ).toBe(401)
-    expect((await api('/neighbors', 'GET', undefined, '')).status).toBe(401)
+    expect((await api('/friends', 'GET', undefined, '')).status).toBe(401)
     const fan = await site.joinAsFan()
     expect(
-      (await api('/neighbors', 'POST', { url: 'mara.band' }, fan)).status,
+      (await api('/friends', 'POST', { url: 'mara.band' }, fan)).status,
     ).toBe(403)
     expect(fetched).toEqual([])
   })
 })
 
-describe('publishing neighbors', () => {
+describe('publishing friends', () => {
   beforeEach(async () => {
     await add('mara.band')
     await add('lowtide.workers.dev')
@@ -287,14 +287,14 @@ describe('publishing neighbors', () => {
     const manifest = decodeManifest(
       await (await site.fetchPath('/.well-known/audetic.json')).json(),
     )
-    expect(manifest.neighbors).toEqual([
+    expect(manifest.friends).toEqual([
       { origin: 'https://mara.band', name: 'Mara' },
       { origin: 'https://lowtide.workers.dev', name: 'Low Tide' },
     ])
     const catalog = decodeCatalog(
       await (await site.fetchPath('/api/catalog')).json(),
     )
-    expect(catalog.neighbors).toEqual(manifest.neighbors)
+    expect(catalog.friends).toEqual(manifest.friends)
   })
 
   it('shows nothing private about them', async () => {
@@ -306,7 +306,7 @@ describe('publishing neighbors', () => {
   })
 })
 
-describe('arranging neighbors', () => {
+describe('arranging friends', () => {
   beforeEach(async () => {
     await add('mara.band')
     await add('lowtide.workers.dev')
@@ -314,7 +314,7 @@ describe('arranging neighbors', () => {
   })
 
   it('puts them in the order given', async () => {
-    const response = await api('/neighbors/order', 'PUT', {
+    const response = await api('/friends/order', 'PUT', {
       origins: [
         'https://kelp.example',
         'mara.band',
@@ -341,7 +341,7 @@ describe('arranging neighbors', () => {
     ],
   ])('refuses an order that %s', async (_, order) => {
     expect(
-      (await api('/neighbors/order', 'PUT', { origins: order })).status,
+      (await api('/friends/order', 'PUT', { origins: order })).status,
     ).toBe(422)
     expect(await origins()).toEqual([
       'https://mara.band',
@@ -352,7 +352,7 @@ describe('arranging neighbors', () => {
 
   it('removes one, and says when there is none to remove', async () => {
     const removed = await api(
-      `/neighbors?origin=${encodeURIComponent('https://lowtide.workers.dev')}`,
+      `/friends?origin=${encodeURIComponent('https://lowtide.workers.dev')}`,
       'DELETE',
     )
     expect(removed.status).toBeLessThan(300)
@@ -360,12 +360,12 @@ describe('arranging neighbors', () => {
       'https://mara.band',
       'https://kelp.example',
     ])
-    const missing = await api('/neighbors?origin=nobody.example', 'DELETE')
+    const missing = await api('/friends?origin=nobody.example', 'DELETE')
     expect(missing.status).toBe(404)
   })
 
   it('adds a new one at the end after a removal', async () => {
-    await api('/neighbors?origin=mara.band', 'DELETE')
+    await api('/friends?origin=mara.band', 'DELETE')
     await add('mara.band')
     expect(await origins()).toEqual([
       'https://lowtide.workers.dev',
@@ -375,7 +375,7 @@ describe('arranging neighbors', () => {
   })
 })
 
-describe('checking neighbors', () => {
+describe('checking friends', () => {
   it('picks up new names and lists-back, and keeps what it had for a site that is down', async () => {
     await add('mara.band')
     await add('lowtide.workers.dev')
@@ -383,7 +383,7 @@ describe('checking neighbors', () => {
     remote['https://lowtide.workers.dev'] = () =>
       new Response('', { status: 503 })
 
-    const response = await api('/neighbors/check', 'POST')
+    const response = await api('/friends/check', 'POST')
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject([
       { origin: 'https://mara.band', name: 'Mara (duo)', listsBack: false },
@@ -438,11 +438,11 @@ describe('checking neighbors', () => {
       ...manifestOf('https://mara.band', ''),
       name: 'M'.repeat(5000),
     }
-    await api('/neighbors/check', 'POST')
+    await api('/friends/check', 'POST')
     const manifest = decodeManifest(
       await (await site.fetchPath('/.well-known/audetic.json')).json(),
     )
-    expect(manifest.neighbors[0]?.name).toHaveLength(100)
+    expect(manifest.friends[0]?.name).toHaveLength(100)
   })
 })
 
@@ -456,7 +456,7 @@ describe('with the artist’s own domain (SITE_DOMAIN)', () => {
     artistCookie = await site.signInAsArtist()
   })
 
-  it('counts a neighbor that lists the domain as listing this site', async () => {
+  it('counts a friend that lists the domain as listing this site', async () => {
     remote['https://kelp.example'] = manifestOf(
       'https://kelp.example',
       'Kelp',

@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type Manifest } from '@audetic/open-doors'
 
-import { exploreFrom } from './neighborSuggestions'
-import { MAX_SUGGESTIONS } from './shared/neighborSuggestions'
+import { exploreFrom } from './friendSuggestions'
+import { MAX_SUGGESTIONS } from './shared/friendSuggestions'
 
 const SELF = 'https://wrens.workers.dev'
 const DOMAIN = 'https://wrens.band'
@@ -13,7 +13,7 @@ const DOMAIN = 'https://wrens.band'
 const manifestOf = (
   url: string,
   name: string,
-  neighbors: ReadonlyArray<string>,
+  friends: ReadonlyArray<string>,
 ): Manifest => ({
   v: 1,
   name,
@@ -21,7 +21,7 @@ const manifestOf = (
   url,
   catalog: `${url}/api/catalog`,
   feed: `${url}/feed.xml`,
-  neighbors: neighbors.map(origin => ({ origin, name: `${origin} as listed` })),
+  friends: friends.map(origin => ({ origin, name: `${origin} as listed` })),
   evolution: false,
   software: { name: 'audetic-takes', version: '0.5.0' },
 })
@@ -53,10 +53,10 @@ afterEach(() => {
 
 const explore = () => Effect.runPromise(exploreFrom(SELF))
 
-describe('exploring neighbors from the browser', () => {
-  it('suggests who the neighbors list, most-listed first, with who lists them', async () => {
+describe('exploring friends from the browser', () => {
+  it('suggests who the friends list, most-listed first, with who lists them', async () => {
     sites = {
-      // NOTE: This site publishes its own domain, which neighbors list.
+      // NOTE: This site publishes its own domain, which friends list.
       [SELF]: manifestOf(DOMAIN, 'The Wrens', [
         'https://mara.band',
         'https://lowtide.example',
@@ -92,7 +92,7 @@ describe('exploring neighbors from the browser', () => {
     )
   })
 
-  it('counts neighbors that are down or not Audetic, and goes on', async () => {
+  it('counts friends that are down or not Audetic, and goes on', async () => {
     sites = {
       [SELF]: manifestOf(SELF, 'The Wrens', [
         'https://mara.band',

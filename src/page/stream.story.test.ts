@@ -38,7 +38,7 @@ const catalog: Catalog = {
     PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
   ],
   maybeCollectUrl: Option.none(),
-  neighbors: [],
+  friends: [],
 }
 
 const loaded = (maybeLinkedSongId: Option.Option<SongId>) =>

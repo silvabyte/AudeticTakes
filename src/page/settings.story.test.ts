@@ -15,29 +15,29 @@ import { describe, expect, test } from 'vitest'
 import { LinkShare } from '../shareLink'
 import {
   MAX_COUNT_IN_SECONDS,
-  type Neighbor,
+  type Friend,
   type Profile,
 } from '../shared/domain'
 import {
-  AddNeighbor,
-  ArrangeNeighbors,
-  CheckNeighbors,
-  ExploreNeighbors,
+  AddFriend,
+  ArrangeFriends,
+  CheckFriends,
+  ExploreFriends,
   Message,
-  NeighborExploration,
-  NeighborWork,
+  FriendExploration,
+  FriendWork,
   OutMessage,
   PhotoChange,
   ProfileForm,
   RecorderForm,
-  RemoveNeighbor,
+  RemoveFriend,
   RemovePhoto,
   SaveProfile,
   SaveRecorderSettings,
   SharePublicPage,
   UploadPhoto,
   init,
-  movedNeighbor,
+  movedFriend,
   update,
 } from './settings'
 
@@ -329,9 +329,9 @@ describe('setup profile', () => {
   })
 })
 
-// NEIGHBORS
+// FRIENDS
 
-const neighbor = (origin: string, name: string): Neighbor => ({
+const friend = (origin: string, name: string): Friend => ({
   origin,
   name,
   addedAt: 0,
@@ -339,34 +339,32 @@ const neighbor = (origin: string, name: string): Neighbor => ({
   listsBack: false,
 })
 
-const mara = neighbor('https://mara.band', 'Mara')
-const lowTide = neighbor('https://lowtide.workers.dev', 'Low Tide')
-const kelp = neighbor('https://kelp.example', 'Kelp')
+const mara = friend('https://mara.band', 'Mara')
+const lowTide = friend('https://lowtide.workers.dev', 'Low Tide')
+const kelp = friend('https://kelp.example', 'Kelp')
 
-const withNeighbors = (neighbors: ReadonlyArray<Neighbor>) =>
-  update(init().model, Message.SucceededLoadNeighbors({ neighbors })).model
+const withFriends = (friends: ReadonlyArray<Friend>) =>
+  update(init().model, Message.SucceededLoadFriends({ friends })).model
 
-describe('setup neighbors', () => {
+describe('setup friends', () => {
   test('adding a site reads it, then lists it last and clears the field', () => {
     story(
       update,
-      given(withNeighbors([mara])),
-      message(
-        Message.ChangedNeighborDraft({ value: '  lowtide.workers.dev ' }),
-      ),
-      message(Message.SubmittedNeighbor()),
+      given(withFriends([mara])),
+      message(Message.ChangedFriendDraft({ value: '  lowtide.workers.dev ' })),
+      message(Message.SubmittedFriend()),
       model(adding => {
-        expect(adding.neighborWork).toEqual(NeighborWork.Adding())
+        expect(adding.friendWork).toEqual(FriendWork.Adding())
       }),
       Command.resolve(
-        AddNeighbor,
-        Message.SucceededAddNeighbor({ neighbors: [mara, lowTide] }),
+        AddFriend,
+        Message.SucceededAddFriend({ friends: [mara, lowTide] }),
       ),
       model(added => {
-        expect(added.neighborDraft).toBe('')
-        expect(added.neighborWork).toEqual(NeighborWork.Idle())
+        expect(added.friendDraft).toBe('')
+        expect(added.friendWork).toEqual(FriendWork.Idle())
         expect(
-          Option.map(AsyncData.getData(added.neighbors), list =>
+          Option.map(AsyncData.getData(added.friends), list =>
             list.map(({ name }) => name),
           ),
         ).toEqual(Option.some(['Mara', 'Low Tide']))
@@ -377,24 +375,24 @@ describe('setup neighbors', () => {
   test('a site that can’t be added says why and keeps what was typed', () => {
     story(
       update,
-      given(withNeighbors([])),
-      message(Message.ChangedNeighborDraft({ value: 'example.org' })),
-      message(Message.SubmittedNeighbor()),
+      given(withFriends([])),
+      message(Message.ChangedFriendDraft({ value: 'example.org' })),
+      message(Message.SubmittedFriend()),
       Command.resolve(
-        AddNeighbor,
-        Message.FailedNeighborWork({
+        AddFriend,
+        Message.FailedFriendWork({
           reason: 'example.org isn’t an Audetic site.',
         }),
       ),
       model(failed => {
-        expect(failed.neighborDraft).toBe('example.org')
-        expect(failed.neighborWork).toEqual(
-          NeighborWork.Failed({ reason: 'example.org isn’t an Audetic site.' }),
+        expect(failed.friendDraft).toBe('example.org')
+        expect(failed.friendWork).toEqual(
+          FriendWork.Failed({ reason: 'example.org isn’t an Audetic site.' }),
         )
       }),
-      message(Message.ChangedNeighborDraft({ value: 'mara.band' })),
+      message(Message.ChangedFriendDraft({ value: 'mara.band' })),
       model(typing => {
-        expect(typing.neighborWork).toEqual(NeighborWork.Idle())
+        expect(typing.friendWork).toEqual(FriendWork.Idle())
       }),
     )
   })
@@ -403,20 +401,20 @@ describe('setup neighbors', () => {
     story(
       update,
       given(
-        update(init().model, Message.FailedLoadNeighbors({ reason: 'offline' }))
+        update(init().model, Message.FailedLoadFriends({ reason: 'offline' }))
           .model,
       ),
-      message(Message.ChangedNeighborDraft({ value: 'kelp.example' })),
-      message(Message.SubmittedNeighbor()),
+      message(Message.ChangedFriendDraft({ value: 'kelp.example' })),
+      message(Message.SubmittedFriend()),
       Command.resolve(
-        AddNeighbor,
-        Message.SucceededAddNeighbor({ neighbors: [mara, kelp] }),
+        AddFriend,
+        Message.SucceededAddFriend({ friends: [mara, kelp] }),
       ),
       model(added => {
-        expect(AsyncData.getData(added.neighbors)).toEqual(
+        expect(AsyncData.getData(added.friends)).toEqual(
           Option.some([mara, kelp]),
         )
-        expect(added.neighborWork).toEqual(NeighborWork.Idle())
+        expect(added.friendWork).toEqual(FriendWork.Idle())
       }),
     )
   })
@@ -424,84 +422,82 @@ describe('setup neighbors', () => {
   test('the list arriving mid-add doesn’t cut the add short', () => {
     const typed = update(
       init().model,
-      Message.ChangedNeighborDraft({ value: 'kelp.example' }),
+      Message.ChangedFriendDraft({ value: 'kelp.example' }),
     ).model
-    const adding = update(typed, Message.SubmittedNeighbor()).model
+    const adding = update(typed, Message.SubmittedFriend()).model
     const loaded = update(
       adding,
-      Message.SucceededLoadNeighbors({ neighbors: [mara] }),
+      Message.SucceededLoadFriends({ friends: [mara] }),
     ).model
-    expect(loaded.neighborWork).toEqual(NeighborWork.Adding())
-    expect(update(loaded, Message.SubmittedNeighbor()).commands ?? []).toEqual(
-      [],
-    )
+    expect(loaded.friendWork).toEqual(FriendWork.Adding())
+    expect(update(loaded, Message.SubmittedFriend()).commands ?? []).toEqual([])
   })
 
   test('an empty field adds nothing', () => {
     story(
       update,
-      given(withNeighbors([])),
-      message(Message.ChangedNeighborDraft({ value: '   ' })),
-      message(Message.SubmittedNeighbor()),
+      given(withFriends([])),
+      message(Message.ChangedFriendDraft({ value: '   ' })),
+      message(Message.SubmittedFriend()),
       Command.expectNone(),
     )
   })
 
-  test('moving a neighbor saves the whole new order', () => {
+  test('moving a friend saves the whole new order', () => {
     story(
       update,
-      given(withNeighbors([mara, lowTide, kelp])),
+      given(withFriends([mara, lowTide, kelp])),
       message(
-        Message.ClickedMoveNeighbor({ origin: kelp.origin, direction: 'Up' }),
+        Message.ClickedMoveFriend({ origin: kelp.origin, direction: 'Up' }),
       ),
       Command.expectExact(
-        ArrangeNeighbors({
+        ArrangeFriends({
           origins: [mara.origin, kelp.origin, lowTide.origin],
         }),
       ),
       Command.resolve(
-        ArrangeNeighbors,
-        Message.SucceededUpdateNeighbors({ neighbors: [mara, kelp, lowTide] }),
+        ArrangeFriends,
+        Message.SucceededUpdateFriends({ friends: [mara, kelp, lowTide] }),
       ),
       model(moved => {
-        expect(moved.neighborWork).toEqual(NeighborWork.Idle())
+        expect(moved.friendWork).toEqual(FriendWork.Idle())
       }),
     )
   })
 
-  test('removing a neighbor drops it from the list', () => {
+  test('removing a friend drops it from the list', () => {
     story(
       update,
-      given(withNeighbors([mara, lowTide])),
-      message(Message.ClickedRemoveNeighbor({ origin: mara.origin })),
+      given(withFriends([mara, lowTide])),
+      message(Message.ClickedRemoveFriend({ origin: mara.origin })),
       Command.resolve(
-        RemoveNeighbor,
-        Message.SucceededUpdateNeighbors({ neighbors: [lowTide] }),
+        RemoveFriend,
+        Message.SucceededUpdateFriends({ friends: [lowTide] }),
       ),
       model(removed => {
-        expect(AsyncData.getData(removed.neighbors)).toEqual(
+        expect(AsyncData.getData(removed.friends)).toEqual(
           Option.some([lowTide]),
         )
       }),
     )
   })
 
-  test('checking reads every neighbor again and shows what changed', () => {
+  test('checking reads every friend again and shows what changed', () => {
     const renamed = { ...mara, name: 'Mara (duo)', listsBack: true }
     story(
       update,
-      given(withNeighbors([mara, lowTide])),
-      message(Message.ClickedCheckNeighbors()),
+      given(withFriends([mara, lowTide])),
+      message(Message.ClickedCheckFriends()),
       model(checking => {
-        expect(checking.neighborWork).toEqual(NeighborWork.Checking())
+        expect(checking.friendWork).toEqual(FriendWork.Checking())
       }),
-      Command.expectExact(CheckNeighbors()),
+      Command.expectExact(CheckFriends()),
       Command.resolve(
-        CheckNeighbors,
-        Message.SucceededUpdateNeighbors({ neighbors: [renamed, lowTide] }),
+        CheckFriends,
+        Message.SucceededUpdateFriends({ friends: [renamed, lowTide] }),
       ),
       model(checked => {
-        expect(AsyncData.getData(checked.neighbors)).toEqual(
+        expect(AsyncData.getData(checked.friends)).toEqual(
           Option.some([renamed, lowTide]),
         )
       }),
@@ -512,21 +508,21 @@ describe('setup neighbors', () => {
     story(
       update,
       given(
-        modifyFields(withNeighbors([mara, lowTide]), {
-          neighborWork: () => NeighborWork.Checking(),
+        modifyFields(withFriends([mara, lowTide]), {
+          friendWork: () => FriendWork.Checking(),
         }),
       ),
-      message(Message.ClickedRemoveNeighbor({ origin: mara.origin })),
+      message(Message.ClickedRemoveFriend({ origin: mara.origin })),
       message(
-        Message.ClickedMoveNeighbor({ origin: mara.origin, direction: 'Down' }),
+        Message.ClickedMoveFriend({ origin: mara.origin, direction: 'Down' }),
       ),
-      message(Message.ClickedCheckNeighbors()),
+      message(Message.ClickedCheckFriends()),
       Command.expectNone(),
     )
   })
 })
 
-describe('setup neighbor suggestions', () => {
+describe('setup friend suggestions', () => {
   const kelpSuggestion = {
     origin: kelp.origin,
     name: 'Kelp',
@@ -536,38 +532,38 @@ describe('setup neighbor suggestions', () => {
   test('exploring walks the ring, then adding a suggestion adds it', () => {
     story(
       update,
-      given(withNeighbors([mara])),
-      message(Message.ClickedExploreNeighbors()),
+      given(withFriends([mara])),
+      message(Message.ClickedExploreFriends()),
       model(exploring => {
-        expect(exploring.neighborExploration).toEqual(
-          NeighborExploration.Exploring(),
+        expect(exploring.friendExploration).toEqual(
+          FriendExploration.Exploring(),
         )
       }),
       Command.resolve(
-        ExploreNeighbors,
-        Message.CompletedExploreNeighbors({
+        ExploreFriends,
+        Message.CompletedExploreFriends({
           suggestions: [kelpSuggestion],
           unreachableCount: 0,
         }),
       ),
       model(explored => {
-        expect(explored.neighborExploration).toEqual(
-          NeighborExploration.Explored({
+        expect(explored.friendExploration).toEqual(
+          FriendExploration.Explored({
             suggestions: [kelpSuggestion],
             unreachableCount: 0,
           }),
         )
       }),
-      message(Message.ClickedAddSuggestedNeighbor({ origin: kelp.origin })),
+      message(Message.ClickedAddSuggestedFriend({ origin: kelp.origin })),
       model(adding => {
-        expect(adding.neighborWork).toEqual(NeighborWork.Adding())
+        expect(adding.friendWork).toEqual(FriendWork.Adding())
       }),
       Command.resolve(
-        AddNeighbor({ url: kelp.origin }),
-        Message.SucceededAddNeighbor({ neighbors: [mara, kelp] }),
+        AddFriend({ url: kelp.origin }),
+        Message.SucceededAddFriend({ friends: [mara, kelp] }),
       ),
       model(added => {
-        expect(added.neighborWork).toEqual(NeighborWork.Idle())
+        expect(added.friendWork).toEqual(FriendWork.Idle())
       }),
     )
   })
@@ -576,34 +572,34 @@ describe('setup neighbor suggestions', () => {
     story(
       update,
       given(
-        modifyFields(withNeighbors([mara]), {
-          neighborWork: () => NeighborWork.Saving(),
+        modifyFields(withFriends([mara]), {
+          friendWork: () => FriendWork.Saving(),
         }),
       ),
-      message(Message.ClickedAddSuggestedNeighbor({ origin: kelp.origin })),
+      message(Message.ClickedAddSuggestedFriend({ origin: kelp.origin })),
       model(still => {
-        expect(still.neighborWork).toEqual(NeighborWork.Saving())
+        expect(still.friendWork).toEqual(FriendWork.Saving())
       }),
     )
   })
 })
 
-describe('movedNeighbor', () => {
+describe('movedFriend', () => {
   const list = [mara, lowTide, kelp]
 
-  test('swaps a neighbor with the one above or below', () => {
-    expect(movedNeighbor(list, lowTide.origin, 'Up')).toEqual(
+  test('swaps a friend with the one above or below', () => {
+    expect(movedFriend(list, lowTide.origin, 'Up')).toEqual(
       Option.some([lowTide.origin, mara.origin, kelp.origin]),
     )
-    expect(movedNeighbor(list, lowTide.origin, 'Down')).toEqual(
+    expect(movedFriend(list, lowTide.origin, 'Down')).toEqual(
       Option.some([mara.origin, kelp.origin, lowTide.origin]),
     )
   })
 
   test('cannot move past either end, or move a stranger', () => {
-    expect(movedNeighbor(list, mara.origin, 'Up')).toEqual(Option.none())
-    expect(movedNeighbor(list, kelp.origin, 'Down')).toEqual(Option.none())
-    expect(movedNeighbor(list, 'https://stranger.example', 'Up')).toEqual(
+    expect(movedFriend(list, mara.origin, 'Up')).toEqual(Option.none())
+    expect(movedFriend(list, kelp.origin, 'Down')).toEqual(Option.none())
+    expect(movedFriend(list, 'https://stranger.example', 'Up')).toEqual(
       Option.none(),
     )
   })

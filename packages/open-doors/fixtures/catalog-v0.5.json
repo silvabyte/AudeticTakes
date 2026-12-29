@@ -56,7 +56,7 @@
     }
   ],
   "maybeCollectUrl": "https://tapes.audetic.link/c?site=https%3A%2F%2Fwrens.example",
-  "neighbors": [
+  "friends": [
     { "origin": "https://mara.band", "name": "Mara" },
     { "origin": "https://lowtide.workers.dev", "name": "Low Tide" }
   ]

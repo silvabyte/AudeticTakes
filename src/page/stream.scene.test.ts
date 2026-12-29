@@ -63,7 +63,7 @@ const catalog: Catalog = {
     PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
   ],
   maybeCollectUrl: Option.none(),
-  neighbors: [],
+  friends: [],
 }
 
 const loaded = (
@@ -181,7 +181,7 @@ describe('collecting in Audetic Tapes', () => {
   })
 })
 
-// EVOLUTION AND NEIGHBORS
+// EVOLUTION AND FRIENDS
 
 const demoTake = TakeId.make('take-demo')
 
@@ -215,7 +215,7 @@ const withEvolution: Catalog = {
     }),
     PublicTrack.ComingSoon({ songId: ghosts, title: 'Ghosts' }),
   ],
-  neighbors: [
+  friends: [
     { origin: 'https://mara.band', name: 'Mara' },
     { origin: 'https://lowtide.workers.dev', name: 'Low Tide' },
   ],
@@ -282,12 +282,12 @@ describe('public page Evolution', () => {
   })
 })
 
-describe('public page neighbors', () => {
-  test('lists the artist’s neighbors, opening each in a new tab', () => {
+describe('public page friends', () => {
+  test('lists the artist’s friends, opening each in a new tab', () => {
     scene(
       { update, view: streamView },
       given(loaded(Option.none(), withEvolution)),
-      expect(role('navigation', { name: 'Neighbors' })).toExist(),
+      expect(role('navigation', { name: 'Friends' })).toExist(),
       expect(role('link', { name: 'Mara (mara.band)' })).toHaveAttr(
         'href',
         'https://mara.band',
@@ -303,7 +303,7 @@ describe('public page neighbors', () => {
     scene(
       { update, view: streamView },
       given(loaded(Option.none())),
-      expect(role('navigation', { name: 'Neighbors' })).toBeAbsent(),
+      expect(role('navigation', { name: 'Friends' })).toBeAbsent(),
     )
   })
 })

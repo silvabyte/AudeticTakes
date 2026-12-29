@@ -12,7 +12,7 @@ import {
   Library,
   LyricVersion,
   MailingAddress,
-  Neighbor,
+  Friend,
   Profile,
   ProfileLink,
   RecorderSettings,
@@ -115,14 +115,14 @@ export type ProfileDraft = typeof ProfileDraft.Type
 
 export const AgentKeyDraft = Schema.Struct({ name: Schema.String })
 
-// A neighbor to add: its address as the artist typed or pasted it.
-export const NeighborDraft = Schema.Struct({ url: Schema.String })
-export type NeighborDraft = typeof NeighborDraft.Type
+// A friend to add: its address as the artist typed or pasted it.
+export const FriendDraft = Schema.Struct({ url: Schema.String })
+export type FriendDraft = typeof FriendDraft.Type
 
-export const NeighborOrder = Schema.Struct({
+export const FriendOrder = Schema.Struct({
   origins: Schema.Array(Schema.String),
 })
-export type NeighborOrder = typeof NeighborOrder.Type
+export type FriendOrder = typeof FriendOrder.Type
 export type AgentKeyDraft = typeof AgentKeyDraft.Type
 
 // GROUPS
@@ -254,34 +254,34 @@ export class StudioGroup extends HttpApiGroup.make('studio')
     }),
   )
   .add(
-    HttpApiEndpoint.get('neighbors', '/neighbors', {
-      success: Schema.Array(Neighbor),
+    HttpApiEndpoint.get('friends', '/friends', {
+      success: Schema.Array(Friend),
       error: ArtistOnly,
     }),
   )
   .add(
-    HttpApiEndpoint.post('addNeighbor', '/neighbors', {
-      payload: NeighborDraft,
-      success: Neighbor,
+    HttpApiEndpoint.post('addFriend', '/friends', {
+      payload: FriendDraft,
+      success: Friend,
       error: [...ArtistOnly, Invalid, Conflict],
     }),
   )
   .add(
-    HttpApiEndpoint.delete('removeNeighbor', '/neighbors', {
+    HttpApiEndpoint.delete('removeFriend', '/friends', {
       query: { origin: Schema.String },
       error: [...ArtistOnly, NotFound],
     }),
   )
   .add(
-    HttpApiEndpoint.put('arrangeNeighbors', '/neighbors/order', {
-      payload: NeighborOrder,
-      success: Schema.Array(Neighbor),
+    HttpApiEndpoint.put('arrangeFriends', '/friends/order', {
+      payload: FriendOrder,
+      success: Schema.Array(Friend),
       error: [...ArtistOnly, Invalid],
     }),
   )
   .add(
-    HttpApiEndpoint.post('checkNeighbors', '/neighbors/check', {
-      success: Schema.Array(Neighbor),
+    HttpApiEndpoint.post('checkFriends', '/friends/check', {
+      success: Schema.Array(Friend),
       error: ArtistOnly,
     }),
   ) {}

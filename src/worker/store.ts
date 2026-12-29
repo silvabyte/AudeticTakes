@@ -13,7 +13,7 @@ import {
   LyricVersion,
   LyricVersionId,
   MailingAddress,
-  type Neighbor,
+  type Friend,
   type Profile,
   ProfileLink,
   type RecorderSettings,
@@ -57,7 +57,7 @@ interface TakeRow {
   readonly liner_note: string | null
 }
 
-interface NeighborRow {
+interface FriendRow {
   readonly origin: string
   readonly name: string
   readonly position: number
@@ -149,7 +149,7 @@ const toTake = (row: TakeRow): Take => ({
   maybeLinerNote: Option.fromNullOr(row.liner_note),
 })
 
-const toNeighbor = (row: NeighborRow): Neighbor => ({
+const toFriend = (row: FriendRow): Friend => ({
   origin: row.origin,
   name: row.name,
   addedAt: row.added_at,
@@ -250,7 +250,7 @@ export interface NewAgentKey {
   readonly tokenHash: string
 }
 
-export interface NeighborCheck {
+export interface FriendCheck {
   readonly name: string
   readonly verifiedAt: number
   readonly listsBack: boolean
@@ -791,56 +791,56 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     )
 
-  const listNeighbors =
-    sql<NeighborRow>`SELECT * FROM neighbors ORDER BY position ASC, added_at ASC`.pipe(
+  const listFriends =
+    sql<FriendRow>`SELECT * FROM friends ORDER BY position ASC, added_at ASC`.pipe(
       orDie,
-      Effect.map(Array.map(toNeighbor)),
+      Effect.map(Array.map(toFriend)),
     )
 
-  // Adds the neighbor at the end of the list, or returns None when it is
+  // Adds the friend at the end of the list, or returns None when it is
   // already listed or the list already holds `max`. Both are checked in the
   // one statement, so two adds at once can't slip past either.
-  const addNeighbor = (origin: string, check: NeighborCheck, max: number) =>
+  const addFriend = (origin: string, check: FriendCheck, max: number) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
-      const rows = yield* sql<NeighborRow>`
-        INSERT INTO neighbors (origin, name, position, added_at, verified_at, lists_back)
+      const rows = yield* sql<FriendRow>`
+        INSERT INTO friends (origin, name, position, added_at, verified_at, lists_back)
         SELECT
           ${origin},
           ${check.name},
-          (SELECT COALESCE(MAX(position), 0) + 1 FROM neighbors),
+          (SELECT COALESCE(MAX(position), 0) + 1 FROM friends),
           ${now},
           ${check.verifiedAt},
           ${check.listsBack ? 1 : 0}
-        WHERE (SELECT COUNT(*) FROM neighbors) < ${max}
+        WHERE (SELECT COUNT(*) FROM friends) < ${max}
         ON CONFLICT (origin) DO NOTHING
         RETURNING *
       `.pipe(orDie)
-      return Option.map(Array.head(rows), toNeighbor)
+      return Option.map(Array.head(rows), toFriend)
     })
 
-  const recordNeighborCheck = (origin: string, check: NeighborCheck) =>
+  const recordFriendCheck = (origin: string, check: FriendCheck) =>
     sql`
-      UPDATE neighbors SET
+      UPDATE friends SET
         name = ${check.name},
         verified_at = ${check.verifiedAt},
         lists_back = ${check.listsBack ? 1 : 0}
       WHERE origin = ${origin}
     `.pipe(orDie, Effect.asVoid)
 
-  const removeNeighbor = (origin: string) =>
+  const removeFriend = (origin: string) =>
     sql<{ readonly origin: string }>`
-      DELETE FROM neighbors WHERE origin = ${origin} RETURNING origin
+      DELETE FROM friends WHERE origin = ${origin} RETURNING origin
     `.pipe(orDie, Effect.map(Array.isReadonlyArrayNonEmpty))
 
-  // `origins` lists every neighbor once, in the new order. One statement,
+  // `origins` lists every friend once, in the new order. One statement,
   // so the list is never left half reordered.
-  const arrangeNeighbors = (origins: ReadonlyArray<string>) => {
+  const arrangeFriends = (origins: ReadonlyArray<string>) => {
     const order = JSON.stringify(origins)
     return sql`
-      UPDATE neighbors SET position = (
+      UPDATE friends SET position = (
         SELECT CAST(key AS INTEGER) + 1 FROM json_each(${order})
-        WHERE value = neighbors.origin
+        WHERE value = friends.origin
       )
       WHERE origin IN (SELECT value FROM json_each(${order}))
     `.pipe(orDie, Effect.asVoid)
@@ -908,11 +908,11 @@ const make = Effect.gen(function* () {
     deleteAgentKey,
     findAgentKeyByHash,
     touchAgentKey,
-    listNeighbors,
-    addNeighbor,
-    recordNeighborCheck,
-    removeNeighbor,
-    arrangeNeighbors,
+    listFriends,
+    addFriend,
+    recordFriendCheck,
+    removeFriend,
+    arrangeFriends,
     settingOrInit,
   }
 })

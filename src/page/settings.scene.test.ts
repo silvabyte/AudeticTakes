@@ -3,11 +3,11 @@ import { Command, click, expect, given, role, scene, text } from 'foldkit/scene'
 import { modifyFields } from 'foldkit/struct'
 import { describe, test } from 'vitest'
 
-import { type Neighbor, type Profile } from '../shared/domain'
+import { type Friend, type Profile } from '../shared/domain'
 import {
-  AddNeighbor,
+  AddFriend,
   Message,
-  NeighborExploration,
+  FriendExploration,
   init,
   update,
   view,
@@ -21,7 +21,7 @@ const profile: Profile = {
   maybePhotoUrl: Option.none(),
 }
 
-const neighbor = (origin: string, name: string): Neighbor => ({
+const friend = (origin: string, name: string): Friend => ({
   origin,
   name,
   addedAt: 0,
@@ -29,21 +29,21 @@ const neighbor = (origin: string, name: string): Neighbor => ({
   listsBack: false,
 })
 
-const mara = neighbor('https://mara.band', 'Mara')
-const kelp = neighbor('https://kelp.example', 'Kelp')
+const mara = friend('https://mara.band', 'Mara')
+const kelp = friend('https://kelp.example', 'Kelp')
 
 const setup = (
-  neighbors: ReadonlyArray<Neighbor>,
-  exploration: NeighborExploration,
+  friends: ReadonlyArray<Friend>,
+  exploration: FriendExploration,
 ) => {
   const loaded = [
     Message.SucceededLoadProfile({ profile }),
-    Message.SucceededLoadNeighbors({ neighbors }),
+    Message.SucceededLoadFriends({ friends }),
   ].reduce((model, message) => update(model, message).model, init().model)
-  return modifyFields(loaded, { neighborExploration: () => exploration })
+  return modifyFields(loaded, { friendExploration: () => exploration })
 }
 
-const explored = NeighborExploration.Explored({
+const explored = FriendExploration.Explored({
   suggestions: [
     { origin: kelp.origin, name: 'Kelp', viaNames: ['Mara'] },
     {
@@ -55,46 +55,46 @@ const explored = NeighborExploration.Explored({
   unreachableCount: 1,
 })
 
-const addKelp = role('button', { name: 'Add Kelp as a neighbor' })
+const addKelp = role('button', { name: 'Add Kelp as a friend' })
 
-describe('setup neighbor suggestions', () => {
-  test('offers each site the neighbors list, with who lists it', () => {
+describe('setup friend suggestions', () => {
+  test('offers each site the friends list, with who lists it', () => {
     scene(
       { update, view },
       given(setup([mara], explored)),
-      expect(role('list', { name: 'Suggested neighbors' })).toExist(),
+      expect(role('list', { name: 'Suggested friends' })).toExist(),
       expect(text('gulls.example · via Mara, Low Tide')).toExist(),
-      expect(text('One neighbor didn’t answer.')).toExist(),
+      expect(text('One friend didn’t answer.')).toExist(),
       click(addKelp),
       Command.resolve(
-        AddNeighbor({ url: kelp.origin }),
-        Message.SucceededAddNeighbor({ neighbors: [mara, kelp] }),
+        AddFriend({ url: kelp.origin }),
+        Message.SucceededAddFriend({ friends: [mara, kelp] }),
       ),
       expect(addKelp).toBeAbsent(),
-      expect(role('button', { name: 'Add Gulls as a neighbor' })).toExist(),
+      expect(role('button', { name: 'Add Gulls as a friend' })).toExist(),
     )
   })
 
-  test('says so when the neighbors list no one new', () => {
+  test('says so when the friends list no one new', () => {
     scene(
       { update, view },
       given(
         setup(
           [mara],
-          NeighborExploration.Explored({
+          FriendExploration.Explored({
             suggestions: [],
             unreachableCount: 0,
           }),
         ),
       ),
-      expect(text('Your neighbors don’t list anyone new yet.')).toExist(),
+      expect(text('Your friends don’t list anyone new yet.')).toExist(),
     )
   })
 
-  test('is hidden until there is a neighbor to explore from', () => {
+  test('is hidden until there is a friend to explore from', () => {
     scene(
       { update, view },
-      given(setup([], NeighborExploration.NotStarted())),
+      given(setup([], FriendExploration.NotStarted())),
       expect(role('button', { name: '→ Explore' })).toBeAbsent(),
     )
   })

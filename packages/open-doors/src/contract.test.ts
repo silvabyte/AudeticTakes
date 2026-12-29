@@ -15,7 +15,7 @@ import {
   decodeManifest,
   evolutionOf,
   isAudeticTakes,
-  listsNeighbor,
+  listsFriend,
   manifestUrl,
   normalizeOrigin,
   photoUrlOf,
@@ -23,7 +23,7 @@ import {
   songAudioPath,
   songPagePath,
   takeAudioPath,
-  walkNeighbors,
+  walkFriends,
 } from './index'
 
 describe('the manifest', () => {
@@ -40,16 +40,16 @@ describe('the manifest', () => {
     expect(manifest.v).toBe(2)
   })
 
-  it('decodes a v0.5 manifest with neighbors and evolution', () => {
+  it('decodes a v0.5 manifest with friends and evolution', () => {
     const manifest = decodeManifest(fixtures['manifestV05'])
     expect(manifest.evolution).toBe(true)
-    expect(manifest.neighbors.map(neighbor => neighbor.name)).toEqual([
+    expect(manifest.friends.map(friend => friend.name)).toEqual([
       'Mara',
       'Low Tide',
     ])
-    expect(listsNeighbor(manifest, 'mara.band')).toBe(true)
-    expect(listsNeighbor(manifest, 'https://mara.band/listen/x')).toBe(true)
-    expect(listsNeighbor(manifest, 'https://wrens.example')).toBe(false)
+    expect(listsFriend(manifest, 'mara.band')).toBe(true)
+    expect(listsFriend(manifest, 'https://mara.band/listen/x')).toBe(true)
+    expect(listsFriend(manifest, 'https://wrens.example')).toBe(false)
   })
 
   it('refuses something that is not a manifest', () => {
@@ -84,7 +84,7 @@ describe('the band page', () => {
     )
   })
 
-  it('comes with Evolution and neighbors from v0.5', () => {
+  it('comes with Evolution and friends from v0.5', () => {
     const { profile } = decodeCatalog(fixtures['catalogV05'])
     expect(profile.links).toEqual([
       { label: '', url: 'https://instagram.com/wrens' },
@@ -130,14 +130,14 @@ describe('evolution', () => {
     ])
     expect(evolutionOf(teaser!)).toEqual([])
     expect(evolutionOf(single!)).toEqual([])
-    expect(catalog.neighbors).toHaveLength(2)
+    expect(catalog.friends).toHaveLength(2)
   })
 
   it('is empty for catalogs from older sites', () => {
     for (const name of ['catalog', 'catalogV03', 'catalogBandPage']) {
       const catalog = decodeCatalog(fixtures[name])
       expect(catalogTracks(catalog).flatMap(evolutionOf)).toEqual([])
-      expect(catalog.neighbors).toBeUndefined()
+      expect(catalog.friends).toBeUndefined()
     }
   })
 })
@@ -167,7 +167,7 @@ describe('normalizeOrigin', () => {
 const site = (
   origin: string,
   name: string,
-  neighbors: ReadonlyArray<string>,
+  friends: ReadonlyArray<string>,
 ): Manifest => ({
   v: 1,
   name,
@@ -175,15 +175,15 @@ const site = (
   url: origin,
   catalog: `${origin}/api/catalog`,
   feed: `${origin}/feed.xml`,
-  neighbors: neighbors.map(neighbor => ({
-    origin: neighbor,
-    name: `listed ${neighbor}`,
+  friends: friends.map(friend => ({
+    origin: friend,
+    name: `listed ${friend}`,
   })),
   evolution: false,
   software: { name: 'audetic-takes', version: '0.5.0' },
 })
 
-describe('walkNeighbors', () => {
+describe('walkFriends', () => {
   // a ↔ b, a → c (down), b → d, d → e (three hops from a), d → a.
   const sites: Record<string, Manifest> = {
     'https://a.example': site('https://a.example', 'A', [
@@ -203,7 +203,7 @@ describe('walkNeighbors', () => {
   const walk = (hops?: number) => {
     const reads: Array<string> = []
     const exploration = Effect.runSync(
-      walkNeighbors({
+      walkFriends({
         from: ['a.example'],
         ...(hops === undefined ? {} : { hops }),
         readManifest: origin => {
@@ -236,7 +236,7 @@ describe('walkNeighbors', () => {
     expect(exploration.unreachable).toEqual(['https://c.example'])
   })
 
-  it('marks neighbors that list each other', () => {
+  it('marks friends that list each other', () => {
     const { exploration } = walk()
     const byOrigin = new Map(
       exploration.sites.map(found => [found.origin, found]),
@@ -275,7 +275,7 @@ describe('walkNeighbors', () => {
 
   it('counts a site whose read throws or dies as unreachable, and goes on', () => {
     const exploration = Effect.runSync(
-      walkNeighbors({
+      walkFriends({
         from: ['a.example', 'boom.example', 'die.example'],
         readManifest: origin => {
           if (origin === 'https://boom.example') {
@@ -302,14 +302,14 @@ describe('walkNeighbors', () => {
 
   it('keeps names short and plain', () => {
     const exploration = Effect.runSync(
-      walkNeighbors({
+      walkFriends({
         from: ['loud.example'],
         hops: 1,
         readManifest: () =>
           Effect.succeed({
             ...site('https://loud.example', 'x', ['https://quiet.example']),
             name: `Loud\u202E${'!'.repeat(300)}`,
-            neighbors: [{ origin: 'https://quiet.example', name: '\u0007' }],
+            friends: [{ origin: 'https://quiet.example', name: '\u0007' }],
           }),
       }),
     )

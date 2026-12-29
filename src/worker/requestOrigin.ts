@@ -26,7 +26,7 @@ export const linkOrigin = Effect.gen(function* () {
   )
 })
 
-// Every address this site answers on that a neighbor might know it by: its
+// Every address this site answers on that a friend might know it by: its
 // own domain, if any, and the address this request came in on. A site that
 // lists either one lists this site.
 export const ownOrigins = Effect.gen(function* () {

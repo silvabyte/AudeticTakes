@@ -1,4 +1,4 @@
-// Neighbors: the webring. Each site's manifest lists the other Audetic sites
+// Friends: the webring. Each site's manifest lists the other Audetic sites
 // its artist links to, in the artist's order. There is no central registry:
 // a reader discovers sites by walking these lists from the ones it already
 // knows, as Audetic Tapes' Explore does from the artists a fan follows.
@@ -7,13 +7,13 @@ import { Array, Effect, Exit, Option, Schema } from 'effect'
 
 import { type Manifest } from './manifest'
 
-export const Neighbor = Schema.Struct({
-  // The neighbor's origin, such as https://mara.band.
+export const Friend = Schema.Struct({
+  // The friend's origin, such as https://mara.band.
   origin: Schema.String,
-  // The name the neighbor's own manifest gave when the artist added it.
+  // The name the friend's own manifest gave when the artist added it.
   name: Schema.String,
 })
-export type Neighbor = typeof Neighbor.Type
+export type Friend = typeof Friend.Type
 
 // The origin a person most likely means by what they typed or pasted: a bare
 // host (`mara.band`), a site link or a song link. Only http(s), and never a
@@ -64,11 +64,9 @@ const sameOrigin = (left: string, right: string): boolean => {
   )
 }
 
-// Whether `manifest` lists `origin` among its neighbors.
-export const listsNeighbor = (manifest: Manifest, origin: string): boolean =>
-  Array.some(manifest.neighbors, neighbor =>
-    sameOrigin(neighbor.origin, origin),
-  )
+// Whether `manifest` lists `origin` among its friends.
+export const listsFriend = (manifest: Manifest, origin: string): boolean =>
+  Array.some(manifest.friends, friend => sameOrigin(friend.origin, origin))
 
 // WALKING THE RING
 
@@ -77,7 +75,7 @@ export interface ExploredSite {
   // From the site's own manifest when it was read, otherwise the name the
   // first site that lists it gave.
   readonly name: string
-  // 0 for a starting site, 1 for its neighbors, 2 for theirs.
+  // 0 for a starting site, 1 for its friends, 2 for theirs.
   readonly hops: number
   // The sites that were read and list this one, in the order they were found.
   readonly listedBy: ReadonlyArray<string>
@@ -120,7 +118,7 @@ interface Found {
 // so a walk costs each artist at most one request. A site that can't be read
 // stays in the result (it may be down for a moment) and is named in
 // `unreachable`.
-export const walkNeighbors = <E, R>(
+export const walkFriends = <E, R>(
   options: WalkOptions<E, R>,
 ): Effect.Effect<Exploration, never, R> =>
   Effect.gen(function* () {
@@ -202,14 +200,14 @@ export const walkNeighbors = <E, R>(
           if (site.hops >= maxHops) {
             continue
           }
-          for (const neighbor of manifest.neighbors) {
-            const maybeOrigin = normalizeOrigin(neighbor.origin)
+          for (const friend of manifest.friends) {
+            const maybeOrigin = normalizeOrigin(friend.origin)
             if (Option.isNone(maybeOrigin)) {
               continue
             }
             const discovered = discover(
               maybeOrigin.value,
-              siteName(neighbor.name, maybeOrigin.value),
+              siteName(friend.name, maybeOrigin.value),
               site.hops + 1,
               Option.some(site.origin),
             )
@@ -237,9 +235,7 @@ export const walkNeighbors = <E, R>(
       mutualWith: Option.match(site.maybeManifest, {
         onNone: () => [],
         onSome: manifest =>
-          Array.filter(site.listedBy, lister =>
-            listsNeighbor(manifest, lister),
-          ),
+          Array.filter(site.listedBy, lister => listsFriend(manifest, lister)),
       }),
       maybeManifest: site.maybeManifest,
     }))

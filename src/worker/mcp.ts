@@ -35,8 +35,8 @@ import {
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
   MAX_LINER_NOTE_LENGTH,
-  MAX_NEIGHBORS,
-  Neighbor,
+  MAX_FRIENDS,
+  Friend,
   type Profile,
   RecorderSettings,
   ReleaseStatus,
@@ -47,13 +47,13 @@ import {
   TakeId,
   TakeSource,
 } from '../shared/domain'
+import { FriendSuggestion } from '../shared/friendSuggestions'
 import {
   MAX_LINKS,
   MAX_LINK_LABEL_LENGTH,
   linkPlatform,
   linkPlatformName,
 } from '../shared/links'
-import { NeighborSuggestion } from '../shared/neighborSuggestions'
 import { canonicalOrigin, siteDomainHostname } from '../shared/siteDomain'
 import { fileExtension, takeFileName } from '../shared/takeFile'
 import { AUDIO_LINK_TTL, signedAudioLink } from './audioLinks'
@@ -77,7 +77,7 @@ const LOOKUP_HINTS: Record<string, string> = {
   take: ' Use get_song to see a song’s takes.',
   album: ' Use list_albums to find album ids.',
   'lyric version': ' Use get_lyrics with includeHistory to see versions.',
-  neighbor: ' Use list_neighbors to see them.',
+  friend: ' Use list_friends to see them.',
 }
 
 const notFoundMessage = (resource: string): string =>
@@ -260,9 +260,9 @@ const SongEvolution = Schema.Struct({
 
 const SharedTake = Schema.Struct({ take: Take, evolution: SongEvolution })
 
-const neighborOriginField = Schema.String.annotate({
+const friendOriginField = Schema.String.annotate({
   description:
-    'The neighbor’s origin, such as https://mara.band, from list_neighbors.',
+    'The friend’s origin, such as https://mara.band, from list_friends.',
 })
 
 const DeletedSong = Schema.Struct({ deletedSongId: SongId })
@@ -470,73 +470,73 @@ const GetEvolution = artistTool(
   READ,
 )
 
-const ListNeighbors = artistTool(
-  'list_neighbors',
+const ListFriends = artistTool(
+  'list_friends',
   {
     description:
-      'List the artist’s neighbors, in order: other Audetic sites they link to from their public page. The list is public (it is the site’s webring), and fan apps such as Audetic Tapes walk it to help fans discover artists. `listsBack` says whether that site lists this one in return; `maybeVerifiedAt` is when its manifest last answered.',
+      'List the artist’s friends, in order: other Audetic sites they link to from their public page. The list is public (it is the site’s webring), and fan apps such as Audetic Tapes walk it to help fans discover artists. `listsBack` says whether that site lists this one in return; `maybeVerifiedAt` is when its manifest last answered.',
     parameters: Tool.EmptyParams,
-    success: Schema.Struct({ neighbors: Schema.Array(Neighbor) }),
+    success: Schema.Struct({ friends: Schema.Array(Friend) }),
   },
   READ,
 )
 
-const AddNeighbor = artistTool(
-  'add_neighbor',
+const AddFriend = artistTool(
+  'add_friend',
   {
-    description: `Add another Audetic site as a neighbor, at the end of the list. Pass its address (a bare host such as mara.band, its public page or a song link). The app reads that site’s Open Doors manifest to check it is an Audetic site and to learn its name. Up to ${MAX_NEIGHBORS} neighbors. Neighbors are shown publicly.`,
+    description: `Add another Audetic site as a friend, at the end of the list. Pass its address (a bare host such as mara.band, its public page or a song link). The app reads that site’s Open Doors manifest to check it is an Audetic site and to learn its name. Up to ${MAX_FRIENDS} friends. Friends are shown publicly.`,
     parameters: Schema.Struct({
       url: Schema.String.annotate({
-        description: 'The neighbor’s address, such as mara.band.',
+        description: 'The friend’s address, such as mara.band.',
       }),
     }),
-    success: Neighbor,
+    success: Friend,
   },
   { ...ADD, openWorld: true },
 )
 
-const RemoveNeighbor = artistTool(
-  'remove_neighbor',
+const RemoveFriend = artistTool(
+  'remove_friend',
   {
-    description: 'Take a site off the artist’s neighbors.',
-    parameters: Schema.Struct({ origin: neighborOriginField }),
+    description: 'Take a site off the artist’s friends.',
+    parameters: Schema.Struct({ origin: friendOriginField }),
     success: Schema.Struct({ removedOrigin: Schema.String }),
   },
   DELETE,
 )
 
-const ReorderNeighbors = artistTool(
-  'reorder_neighbors',
+const ReorderFriends = artistTool(
+  'reorder_friends',
   {
     description:
-      'Put the neighbors in a new order. List every neighbor’s origin exactly once, first to last.',
+      'Put the friends in a new order. List every friend’s origin exactly once, first to last.',
     parameters: Schema.Struct({
-      origins: Schema.Array(neighborOriginField),
+      origins: Schema.Array(friendOriginField),
     }),
-    success: Schema.Struct({ neighbors: Schema.Array(Neighbor) }),
+    success: Schema.Struct({ friends: Schema.Array(Friend) }),
   },
   EDIT,
 )
 
-const CheckNeighbors = artistTool(
-  'check_neighbors',
+const CheckFriends = artistTool(
+  'check_friends',
   {
     description:
-      'Read every neighbor’s manifest again, to pick up new names and whether they list this site back. A neighbor that does not answer keeps its old details.',
+      'Read every friend’s manifest again, to pick up new names and whether they list this site back. A friend that does not answer keeps its old details.',
     parameters: Tool.EmptyParams,
-    success: Schema.Struct({ neighbors: Schema.Array(Neighbor) }),
+    success: Schema.Struct({ friends: Schema.Array(Friend) }),
   },
   { ...EDIT, openWorld: true },
 )
 
-const SuggestNeighbors = artistTool(
-  'suggest_neighbors',
+const SuggestFriends = artistTool(
+  'suggest_friends',
   {
     description:
-      'Suggest new neighbors: Audetic sites the current neighbors list that this site does not, most-listed first, with the names of the neighbors that list each. Reads every neighbor’s manifest; `unreachable` names neighbors that did not answer. Add one with add_neighbor.',
+      'Suggest new friends: Audetic sites the current friends list that this site does not, most-listed first, with the names of the friends that list each. Reads every friend’s manifest; `unreachable` names friends that did not answer. Add one with add_friend.',
     parameters: Tool.EmptyParams,
     success: Schema.Struct({
-      suggestions: Schema.Array(NeighborSuggestion),
+      suggestions: Schema.Array(FriendSuggestion),
       unreachable: Schema.Array(Schema.String),
     }),
   },
@@ -865,12 +865,12 @@ export const ArtistTools = Toolkit.make(
   ExportFans,
   GetSongLink,
   GetPublicCatalog,
-  ListNeighbors,
-  AddNeighbor,
-  RemoveNeighbor,
-  ReorderNeighbors,
-  CheckNeighbors,
-  SuggestNeighbors,
+  ListFriends,
+  AddFriend,
+  RemoveFriend,
+  ReorderFriends,
+  CheckFriends,
+  SuggestFriends,
 )
 
 export type ArtistToolName = keyof typeof ArtistTools.tools
@@ -933,7 +933,7 @@ const linkOrigin = Effect.gen(function* () {
   )
 })
 
-// Every address a neighbor might know this site by. See ./requestOrigin.ts.
+// Every address a friend might know this site by. See ./requestOrigin.ts.
 const ownOrigins = Effect.map(
   Effect.all([linkOrigin, requestOrigin]),
   Array.dedupe,
@@ -1394,34 +1394,33 @@ const ArtistToolHandlers = ArtistTools.toLayer({
 
   get_public_catalog: () => asTool(Effect.flatMap(linkOrigin, Studio.catalog)),
 
-  list_neighbors: () =>
-    asTool(Effect.map(Studio.listNeighbors, neighbors => ({ neighbors }))),
+  list_friends: () =>
+    asTool(Effect.map(Studio.listFriends, friends => ({ friends }))),
 
-  add_neighbor: ({ url }) =>
+  add_friend: ({ url }) =>
     asTool(
-      Effect.flatMap(ownOrigins, origins => Studio.addNeighbor(url, origins)),
+      Effect.flatMap(ownOrigins, origins => Studio.addFriend(url, origins)),
     ),
 
-  remove_neighbor: ({ origin }) =>
-    asTool(Effect.as(Studio.removeNeighbor(origin), { removedOrigin: origin })),
+  remove_friend: ({ origin }) =>
+    asTool(Effect.as(Studio.removeFriend(origin), { removedOrigin: origin })),
 
-  reorder_neighbors: ({ origins }) =>
+  reorder_friends: ({ origins }) =>
     asTool(
-      Effect.map(Studio.arrangeNeighbors(origins), neighbors => ({
-        neighbors,
+      Effect.map(Studio.arrangeFriends(origins), friends => ({
+        friends,
       })),
     ),
 
-  check_neighbors: () =>
+  check_friends: () =>
     asTool(
-      Effect.map(
-        Effect.flatMap(ownOrigins, Studio.checkNeighbors),
-        neighbors => ({ neighbors }),
-      ),
+      Effect.map(Effect.flatMap(ownOrigins, Studio.checkFriends), friends => ({
+        friends,
+      })),
     ),
 
-  suggest_neighbors: () =>
-    asTool(Effect.flatMap(ownOrigins, Studio.suggestNeighbors)),
+  suggest_friends: () =>
+    asTool(Effect.flatMap(ownOrigins, Studio.suggestFriends)),
 })
 
 // SERVER
@@ -1435,7 +1434,7 @@ Vocabulary:
 - Album: an ordered collection of songs. Songs not on an album are singles.
 - Release status: Private (only the artist sees it), Shadow (shown publicly greyed out as "coming soon", not playable), Released (the public can play its primary take). get_public_catalog shows exactly what the public sees.
 - Evolution: a Released song can also share earlier takes, so fans hear how it grew (share_take_in_evolution, off by default for every take). Fans see a shared take's number, date and public liner note (set_take_liner_note), never its private label, and can stream it but not download it. get_evolution previews it.
-- Neighbors: other Audetic sites the artist links to from their public page, a webring fan apps walk to discover artists (list_neighbors, add_neighbor; suggest_neighbors finds who the neighbors list).
+- Friends: other Audetic sites the artist links to from their public page, a webring fan apps walk to discover artists (list_friends, add_friend; suggest_friends finds who the friends list).
 - Profile: what the public page says about the artist: the artist or band name, a one-line tagline, a short bio, links to the artist elsewhere (socials, streaming, shop, booking email; each gets its platform's icon) and one band photo, which is also the preview image when the page or a song is shared.
 - Fans: people who signed up on the public page; their contact details are private.
 - Recorder settings: the count-in, a silent countdown in seconds before the app's recorder starts a take (default 3, 0 turns it off).
@@ -1515,11 +1514,11 @@ export const studioToolCoverage: Record<
   recorderSettings: ['get_recorder_settings'],
   updateRecorderSettings: ['update_recorder_settings'],
   fans: ['list_fans'],
-  neighbors: ['list_neighbors'],
-  addNeighbor: ['add_neighbor'],
-  removeNeighbor: ['remove_neighbor'],
-  arrangeNeighbors: ['reorder_neighbors'],
-  checkNeighbors: ['check_neighbors'],
+  friends: ['list_friends'],
+  addFriend: ['add_friend'],
+  removeFriend: ['remove_friend'],
+  arrangeFriends: ['reorder_friends'],
+  checkFriends: ['check_friends'],
 }
 
 // The audio routes in ./audio.ts, the photo upload in ./photo.ts, the fan
@@ -1535,6 +1534,6 @@ export const otherToolCoverage = {
   fansCsv: ['export_fans'],
   catalog: ['get_public_catalog'],
   songPage: ['get_song_link'],
-  // Setup explores the ring in the browser (src/neighborSuggestions.ts).
-  neighborSuggestions: ['suggest_neighbors'],
+  // Setup explores the ring in the browser (src/friendSuggestions.ts).
+  friendSuggestions: ['suggest_friends'],
 } satisfies Record<string, ReadonlyArray<ArtistToolName>>

@@ -7,8 +7,8 @@ import { modifyFields } from 'foldkit/struct'
 
 import { describeFailure, uploadProfilePhoto, withApi } from '../api'
 import { appVersion, changelogUrl } from '../appVersion'
+import { exploreFrom } from '../friendSuggestions'
 import { linkIconView } from '../linkIcons'
-import { exploreFrom } from '../neighborSuggestions'
 import { resizePhoto } from '../photoResize'
 import { streamRouter } from '../route'
 import {
@@ -22,11 +22,12 @@ import {
   Fan,
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
-  MAX_NEIGHBORS,
-  Neighbor,
+  MAX_FRIENDS,
+  Friend,
   Profile,
   RecorderSettings,
 } from '../shared/domain'
+import { FriendSuggestion } from '../shared/friendSuggestions'
 import {
   type LinkPlatform,
   MAX_LINKS,
@@ -35,36 +36,35 @@ import {
   linkPlatformName,
   normalizeLinkUrl,
 } from '../shared/links'
-import { NeighborSuggestion } from '../shared/neighborSuggestions'
 import { asyncView, formatDate, formatDateTime } from '../ui'
 import * as AgentAccess from './agentAccess'
 
 // MODEL
 
 const FansData = AsyncData.Schema(Schema.Array(Fan), Schema.String)
-const NeighborsData = AsyncData.Schema(Schema.Array(Neighbor), Schema.String)
+const FriendsData = AsyncData.Schema(Schema.Array(Friend), Schema.String)
 
-// What the neighbors panel is doing. One action at a time: each answer
+// What the friends panel is doing. One action at a time: each answer
 // replaces the whole list.
-export const NeighborWork = defineTaggedUnion({
+export const FriendWork = defineTaggedUnion({
   Idle: {},
   Adding: {},
   Saving: {},
   Checking: {},
   Failed: { reason: Schema.String },
 })
-export type NeighborWork = typeof NeighborWork.Type
+export type FriendWork = typeof FriendWork.Type
 
-// Sites the artist's neighbors list, found on request (../neighborSuggestions.ts).
-export const NeighborExploration = defineTaggedUnion({
+// Sites the artist's friends list, found on request (../friendSuggestions.ts).
+export const FriendExploration = defineTaggedUnion({
   NotStarted: {},
   Exploring: {},
   Explored: {
-    suggestions: Schema.Array(NeighborSuggestion),
+    suggestions: Schema.Array(FriendSuggestion),
     unreachableCount: Schema.Number,
   },
 })
-export type NeighborExploration = typeof NeighborExploration.Type
+export type FriendExploration = typeof FriendExploration.Type
 
 export const Direction = Schema.Literals(['Up', 'Down'])
 export type Direction = typeof Direction.Type
@@ -136,10 +136,10 @@ export const Model = Schema.Struct({
   maybeSavedNotice: Schema.Option(Schema.String),
   recorder: RecorderForm,
   fans: FansData.schema,
-  neighbors: NeighborsData.schema,
-  neighborDraft: Schema.String,
-  neighborWork: NeighborWork,
-  neighborExploration: NeighborExploration,
+  friends: FriendsData.schema,
+  friendDraft: Schema.String,
+  friendWork: FriendWork,
+  friendExploration: FriendExploration,
   publicLink: LinkShare,
   agentAccess: AgentAccess.Model,
 })
@@ -175,22 +175,22 @@ export const Message = defineMessageUnion({
   FailedSaveRecorderSettings: { reason: Schema.String },
   SucceededLoadFans: { fans: Schema.Array(Fan) },
   FailedLoadFans: { reason: Schema.String },
-  SucceededLoadNeighbors: { neighbors: Schema.Array(Neighbor) },
-  FailedLoadNeighbors: { reason: Schema.String },
-  ChangedNeighborDraft: { value: Schema.String },
-  SubmittedNeighbor: {},
-  SucceededAddNeighbor: { neighbors: Schema.Array(Neighbor) },
-  ClickedRemoveNeighbor: { origin: Schema.String },
-  ClickedMoveNeighbor: { origin: Schema.String, direction: Direction },
-  ClickedCheckNeighbors: {},
-  SucceededUpdateNeighbors: { neighbors: Schema.Array(Neighbor) },
-  FailedNeighborWork: { reason: Schema.String },
-  ClickedExploreNeighbors: {},
-  CompletedExploreNeighbors: {
-    suggestions: Schema.Array(NeighborSuggestion),
+  SucceededLoadFriends: { friends: Schema.Array(Friend) },
+  FailedLoadFriends: { reason: Schema.String },
+  ChangedFriendDraft: { value: Schema.String },
+  SubmittedFriend: {},
+  SucceededAddFriend: { friends: Schema.Array(Friend) },
+  ClickedRemoveFriend: { origin: Schema.String },
+  ClickedMoveFriend: { origin: Schema.String, direction: Direction },
+  ClickedCheckFriends: {},
+  SucceededUpdateFriends: { friends: Schema.Array(Friend) },
+  FailedFriendWork: { reason: Schema.String },
+  ClickedExploreFriends: {},
+  CompletedExploreFriends: {
+    suggestions: Schema.Array(FriendSuggestion),
     unreachableCount: Schema.Number,
   },
-  ClickedAddSuggestedNeighbor: { origin: Schema.String },
+  ClickedAddSuggestedFriend: { origin: Schema.String },
   ClickedSharePublicPage: {},
   CompletedSharePublicPage: { outcome: ShareLinkOutcome },
   FailedSharePublicPage: { reason: Schema.String },
@@ -315,16 +315,16 @@ const LoadFans = Command.define('LoadFans', {
   ),
 })
 
-const failNeighborWork = (error: unknown) =>
-  Effect.succeed(Message.FailedNeighborWork({ reason: describeFailure(error) }))
+const failFriendWork = (error: unknown) =>
+  Effect.succeed(Message.FailedFriendWork({ reason: describeFailure(error) }))
 
-export const LoadNeighbors = Command.define('LoadNeighbors', {
-  messages: [Message.SucceededLoadNeighbors, Message.FailedLoadNeighbors],
-  execute: withApi(client => client.studio.neighbors()).pipe(
-    Effect.map(neighbors => Message.SucceededLoadNeighbors({ neighbors })),
+export const LoadFriends = Command.define('LoadFriends', {
+  messages: [Message.SucceededLoadFriends, Message.FailedLoadFriends],
+  execute: withApi(client => client.studio.friends()).pipe(
+    Effect.map(friends => Message.SucceededLoadFriends({ friends })),
     Effect.catch(error =>
       Effect.succeed(
-        Message.FailedLoadNeighbors({ reason: describeFailure(error) }),
+        Message.FailedLoadFriends({ reason: describeFailure(error) }),
       ),
     ),
   ),
@@ -332,64 +332,64 @@ export const LoadNeighbors = Command.define('LoadNeighbors', {
 
 // NOTE: Adding and removing answer with the whole list read back from the
 // Worker, so the panel shows what is stored even if it never loaded the list.
-export const AddNeighbor = Command.define('AddNeighbor', {
+export const AddFriend = Command.define('AddFriend', {
   args: { url: Schema.String },
-  messages: [Message.SucceededAddNeighbor, Message.FailedNeighborWork],
+  messages: [Message.SucceededAddFriend, Message.FailedFriendWork],
   execute: ({ url }) =>
     withApi(client =>
       Effect.andThen(
-        client.studio.addNeighbor({ payload: { url } }),
-        client.studio.neighbors(),
+        client.studio.addFriend({ payload: { url } }),
+        client.studio.friends(),
       ),
     ).pipe(
-      Effect.map(neighbors => Message.SucceededAddNeighbor({ neighbors })),
-      Effect.catch(failNeighborWork),
+      Effect.map(friends => Message.SucceededAddFriend({ friends })),
+      Effect.catch(failFriendWork),
     ),
 })
 
 // NOTE: Reads this site's address in execute: it is where the app is open,
 // not something the Model holds.
-export const ExploreNeighbors = Command.define('ExploreNeighbors', {
-  messages: [Message.CompletedExploreNeighbors],
+export const ExploreFriends = Command.define('ExploreFriends', {
+  messages: [Message.CompletedExploreFriends],
   execute: Effect.suspend(() => exploreFrom(globalThis.location.origin)).pipe(
     Effect.map(({ suggestions, unreachableCount }) =>
-      Message.CompletedExploreNeighbors({ suggestions, unreachableCount }),
+      Message.CompletedExploreFriends({ suggestions, unreachableCount }),
     ),
   ),
 })
 
-export const RemoveNeighbor = Command.define('RemoveNeighbor', {
+export const RemoveFriend = Command.define('RemoveFriend', {
   args: { origin: Schema.String },
-  messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
+  messages: [Message.SucceededUpdateFriends, Message.FailedFriendWork],
   execute: ({ origin }) =>
     withApi(client =>
       Effect.andThen(
-        client.studio.removeNeighbor({ query: { origin } }),
-        client.studio.neighbors(),
+        client.studio.removeFriend({ query: { origin } }),
+        client.studio.friends(),
       ),
     ).pipe(
-      Effect.map(neighbors => Message.SucceededUpdateNeighbors({ neighbors })),
-      Effect.catch(failNeighborWork),
+      Effect.map(friends => Message.SucceededUpdateFriends({ friends })),
+      Effect.catch(failFriendWork),
     ),
 })
 
-export const ArrangeNeighbors = Command.define('ArrangeNeighbors', {
+export const ArrangeFriends = Command.define('ArrangeFriends', {
   args: { origins: Schema.Array(Schema.String) },
-  messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
+  messages: [Message.SucceededUpdateFriends, Message.FailedFriendWork],
   execute: ({ origins }) =>
     withApi(client =>
-      client.studio.arrangeNeighbors({ payload: { origins } }),
+      client.studio.arrangeFriends({ payload: { origins } }),
     ).pipe(
-      Effect.map(neighbors => Message.SucceededUpdateNeighbors({ neighbors })),
-      Effect.catch(failNeighborWork),
+      Effect.map(friends => Message.SucceededUpdateFriends({ friends })),
+      Effect.catch(failFriendWork),
     ),
 })
 
-export const CheckNeighbors = Command.define('CheckNeighbors', {
-  messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
-  execute: withApi(client => client.studio.checkNeighbors()).pipe(
-    Effect.map(neighbors => Message.SucceededUpdateNeighbors({ neighbors })),
-    Effect.catch(failNeighborWork),
+export const CheckFriends = Command.define('CheckFriends', {
+  messages: [Message.SucceededUpdateFriends, Message.FailedFriendWork],
+  execute: withApi(client => client.studio.checkFriends()).pipe(
+    Effect.map(friends => Message.SucceededUpdateFriends({ friends })),
+    Effect.catch(failFriendWork),
   ),
 })
 
@@ -423,10 +423,10 @@ export const init = (): Update.Return<Model, Message> => {
       maybeSavedNotice: Option.none(),
       recorder: RecorderForm.Loading(),
       fans: FansData.Loading(),
-      neighbors: NeighborsData.Loading(),
-      neighborDraft: '',
-      neighborWork: NeighborWork.Idle(),
-      neighborExploration: NeighborExploration.NotStarted(),
+      friends: FriendsData.Loading(),
+      friendDraft: '',
+      friendWork: FriendWork.Idle(),
+      friendExploration: FriendExploration.NotStarted(),
       publicLink: LinkShare.Idle(),
       agentAccess: agentAccessInit.model,
     },
@@ -434,7 +434,7 @@ export const init = (): Update.Return<Model, Message> => {
       LoadProfile(),
       LoadRecorderSettings(),
       LoadFans(),
-      LoadNeighbors(),
+      LoadFriends(),
       ...Command.mapMessages(
         agentAccessInit.commands ?? [],
         toGotAgentAccessMessage,
@@ -529,26 +529,23 @@ const foldAgentAccess = Update.foldChild({
   toParentMessage: toGotAgentAccessMessage,
 })
 
-const isNeighborWorkBusy = (work: NeighborWork): boolean =>
+const isFriendWorkBusy = (work: FriendWork): boolean =>
   work._tag === 'Adding' || work._tag === 'Saving' || work._tag === 'Checking'
 
-const withNeighbors = (
-  model: Model,
-  neighbors: ReadonlyArray<Neighbor>,
-): Model =>
+const withFriends = (model: Model, friends: ReadonlyArray<Friend>): Model =>
   modifyFields(model, {
-    neighbors: () => NeighborsData.Success({ data: neighbors }),
-    neighborWork: () => NeighborWork.Idle(),
+    friends: () => FriendsData.Success({ data: friends }),
+    friendWork: () => FriendWork.Idle(),
   })
 
-// The neighbors' origins with `origin` moved one place up or down, or None
+// The friends' origins with `origin` moved one place up or down, or None
 // when it can't move that way.
-export const movedNeighbor = (
-  neighbors: ReadonlyArray<Neighbor>,
+export const movedFriend = (
+  friends: ReadonlyArray<Friend>,
   origin: string,
   direction: Direction,
 ): Option.Option<ReadonlyArray<string>> => {
-  const origins = Array.map(neighbors, neighbor => neighbor.origin)
+  const origins = Array.map(friends, friend => friend.origin)
   return Option.flatMap(
     Array.findFirstIndex(origins, candidate => candidate === origin),
     index => {
@@ -776,106 +773,105 @@ export const update = (model: Model, message: Message) =>
         fans: () => FansData.Failure({ error: reason }),
       }),
     }),
-    // NOTE: Leaves neighborWork alone: an add or check may be in flight.
-    SucceededLoadNeighbors: ({ neighbors }) => ({
+    // NOTE: Leaves friendWork alone: an add or check may be in flight.
+    SucceededLoadFriends: ({ friends }) => ({
       model: modifyFields(model, {
-        neighbors: () => NeighborsData.Success({ data: neighbors }),
+        friends: () => FriendsData.Success({ data: friends }),
       }),
     }),
-    FailedLoadNeighbors: ({ reason }) => ({
+    FailedLoadFriends: ({ reason }) => ({
       model: modifyFields(model, {
-        neighbors: () => NeighborsData.Failure({ error: reason }),
+        friends: () => FriendsData.Failure({ error: reason }),
       }),
     }),
-    ChangedNeighborDraft: ({ value }) => ({
+    ChangedFriendDraft: ({ value }) => ({
       model: modifyFields(model, {
-        neighborDraft: () => value,
-        neighborWork: work =>
-          work._tag === 'Failed' ? NeighborWork.Idle() : work,
+        friendDraft: () => value,
+        friendWork: work => (work._tag === 'Failed' ? FriendWork.Idle() : work),
       }),
     }),
-    SubmittedNeighbor: () => {
-      const url = model.neighborDraft.trim()
-      return url === '' || isNeighborWorkBusy(model.neighborWork)
+    SubmittedFriend: () => {
+      const url = model.friendDraft.trim()
+      return url === '' || isFriendWorkBusy(model.friendWork)
         ? { model }
         : {
             model: modifyFields(model, {
-              neighborWork: () => NeighborWork.Adding(),
+              friendWork: () => FriendWork.Adding(),
             }),
-            commands: [AddNeighbor({ url })],
+            commands: [AddFriend({ url })],
           }
     },
-    SucceededAddNeighbor: ({ neighbors }) => ({
-      model: modifyFields(withNeighbors(model, neighbors), {
-        neighborDraft: () => '',
+    SucceededAddFriend: ({ friends }) => ({
+      model: modifyFields(withFriends(model, friends), {
+        friendDraft: () => '',
       }),
     }),
-    ClickedRemoveNeighbor: ({ origin }) =>
-      isNeighborWorkBusy(model.neighborWork)
+    ClickedRemoveFriend: ({ origin }) =>
+      isFriendWorkBusy(model.friendWork)
         ? { model }
         : {
             model: modifyFields(model, {
-              neighborWork: () => NeighborWork.Saving(),
+              friendWork: () => FriendWork.Saving(),
             }),
-            commands: [RemoveNeighbor({ origin })],
+            commands: [RemoveFriend({ origin })],
           },
-    ClickedMoveNeighbor: ({ origin, direction }) =>
-      isNeighborWorkBusy(model.neighborWork)
+    ClickedMoveFriend: ({ origin, direction }) =>
+      isFriendWorkBusy(model.friendWork)
         ? { model }
         : Option.match(
-            Option.flatMap(AsyncData.getData(model.neighbors), neighbors =>
-              movedNeighbor(neighbors, origin, direction),
+            Option.flatMap(AsyncData.getData(model.friends), friends =>
+              movedFriend(friends, origin, direction),
             ),
             {
               onNone: () => ({ model }),
               onSome: origins => ({
                 model: modifyFields(model, {
-                  neighborWork: () => NeighborWork.Saving(),
+                  friendWork: () => FriendWork.Saving(),
                 }),
-                commands: [ArrangeNeighbors({ origins })],
+                commands: [ArrangeFriends({ origins })],
               }),
             },
           ),
-    ClickedCheckNeighbors: () =>
-      isNeighborWorkBusy(model.neighborWork)
+    ClickedCheckFriends: () =>
+      isFriendWorkBusy(model.friendWork)
         ? { model }
         : {
             model: modifyFields(model, {
-              neighborWork: () => NeighborWork.Checking(),
+              friendWork: () => FriendWork.Checking(),
             }),
-            commands: [CheckNeighbors()],
+            commands: [CheckFriends()],
           },
-    SucceededUpdateNeighbors: ({ neighbors }) => ({
-      model: withNeighbors(model, neighbors),
+    SucceededUpdateFriends: ({ friends }) => ({
+      model: withFriends(model, friends),
     }),
-    FailedNeighborWork: ({ reason }) => ({
+    FailedFriendWork: ({ reason }) => ({
       model: modifyFields(model, {
-        neighborWork: () => NeighborWork.Failed({ reason }),
+        friendWork: () => FriendWork.Failed({ reason }),
       }),
     }),
-    ClickedExploreNeighbors: () =>
-      model.neighborExploration._tag === 'Exploring'
+    ClickedExploreFriends: () =>
+      model.friendExploration._tag === 'Exploring'
         ? { model }
         : {
             model: modifyFields(model, {
-              neighborExploration: () => NeighborExploration.Exploring(),
+              friendExploration: () => FriendExploration.Exploring(),
             }),
-            commands: [ExploreNeighbors()],
+            commands: [ExploreFriends()],
           },
-    CompletedExploreNeighbors: ({ suggestions, unreachableCount }) => ({
+    CompletedExploreFriends: ({ suggestions, unreachableCount }) => ({
       model: modifyFields(model, {
-        neighborExploration: () =>
-          NeighborExploration.Explored({ suggestions, unreachableCount }),
+        friendExploration: () =>
+          FriendExploration.Explored({ suggestions, unreachableCount }),
       }),
     }),
-    ClickedAddSuggestedNeighbor: ({ origin }) =>
-      isNeighborWorkBusy(model.neighborWork)
+    ClickedAddSuggestedFriend: ({ origin }) =>
+      isFriendWorkBusy(model.friendWork)
         ? { model }
         : {
             model: modifyFields(model, {
-              neighborWork: () => NeighborWork.Adding(),
+              friendWork: () => FriendWork.Adding(),
             }),
-            commands: [AddNeighbor({ url: origin })],
+            commands: [AddFriend({ url: origin })],
           },
     ClickedSharePublicPage: () =>
       model.publicLink._tag === 'Sharing'
@@ -1257,14 +1253,14 @@ const photoPanelView = (model: Model, h: HtmlBuilder<Message>): Html => {
   )
 }
 
-// NEIGHBORS
+// FRIENDS
 // NOTE: Other Audetic sites the artist links to. Shown on the public page and
 // published for fan apps, which walk these links to discover artists.
 
 const hostOf = (origin: string): string =>
   URL.canParse(origin) ? new URL(origin).host : origin
 
-const neighborKey = (
+const friendKey = (
   label: string,
   glyph: string,
   isDisabled: boolean,
@@ -1284,15 +1280,15 @@ const neighborKey = (
     [glyph],
   )
 
-const neighborRowView = (
-  neighbor: Neighbor,
+const friendRowView = (
+  friend: Friend,
   index: number,
   count: number,
   isBusy: boolean,
   h: HtmlBuilder<Message>,
 ): Html =>
   h.keyed('li')(
-    neighbor.origin,
+    friend.origin,
     [h.Class('flex items-center gap-2 py-2')],
     [
       h.span(
@@ -1301,11 +1297,11 @@ const neighborRowView = (
       ),
       h.a(
         [
-          h.Href(neighbor.origin),
+          h.Href(friend.origin),
           h.Target('_blank'),
           h.Rel('noopener'),
           h.AriaLabel(
-            `${neighbor.name} (${hostOf(neighbor.origin)})${neighbor.listsBack ? ', lists you too' : ''}`,
+            `${friend.name} (${hostOf(friend.origin)})${friend.listsBack ? ', lists you too' : ''}`,
           ),
           h.Class('group flex min-w-0 flex-1 flex-col'),
         ],
@@ -1315,9 +1311,9 @@ const neighborRowView = (
             [
               h.span(
                 [h.Class('truncate font-medium group-hover:text-signal')],
-                [neighbor.name],
+                [friend.name],
               ),
-              neighbor.listsBack
+              friend.listsBack
                 ? h.span(
                     [
                       h.Class(
@@ -1332,47 +1328,47 @@ const neighborRowView = (
           ),
           h.span(
             [h.Class('truncate font-mono text-[10px] text-ink-faint')],
-            [hostOf(neighbor.origin)],
+            [hostOf(friend.origin)],
           ),
         ],
       ),
-      neighborKey(
-        `Move ${neighbor.name} up`,
+      friendKey(
+        `Move ${friend.name} up`,
         '↑',
         isBusy || index === 0,
-        Message.ClickedMoveNeighbor({
-          origin: neighbor.origin,
+        Message.ClickedMoveFriend({
+          origin: friend.origin,
           direction: 'Up',
         }),
         h,
       ),
-      neighborKey(
-        `Move ${neighbor.name} down`,
+      friendKey(
+        `Move ${friend.name} down`,
         '↓',
         isBusy || index === count - 1,
-        Message.ClickedMoveNeighbor({
-          origin: neighbor.origin,
+        Message.ClickedMoveFriend({
+          origin: friend.origin,
           direction: 'Down',
         }),
         h,
       ),
-      neighborKey(
-        `Remove ${neighbor.name}`,
+      friendKey(
+        `Remove ${friend.name}`,
         '✕',
         isBusy,
-        Message.ClickedRemoveNeighbor({ origin: neighbor.origin }),
+        Message.ClickedRemoveFriend({ origin: friend.origin }),
         h,
       ),
     ],
   )
 
-const neighborStatusView = (
-  work: NeighborWork,
-  neighbors: ReadonlyArray<Neighbor>,
+const friendStatusView = (
+  work: FriendWork,
+  friends: ReadonlyArray<Friend>,
   h: HtmlBuilder<Message>,
 ): Html => {
   const lastChecked = Array.reduce(
-    Array.getSomes(Array.map(neighbors, neighbor => neighbor.maybeVerifiedAt)),
+    Array.getSomes(Array.map(friends, friend => friend.maybeVerifiedAt)),
     Option.none<number>(),
     (latest, verifiedAt) =>
       Option.some(
@@ -1382,23 +1378,20 @@ const neighborStatusView = (
         ),
       ),
   )
-  return NeighborWork.match(work, {
+  return FriendWork.match(work, {
     Failed: ({ reason }) =>
       h.p([h.Role('alert'), h.Class('text-sm text-signal')], [reason]),
     Adding: () =>
       h.p([h.Class('label'), h.AriaLive('polite')], ['Reading their page…']),
     Saving: () => h.p([h.Class('label'), h.AriaLive('polite')], ['Saving…']),
     Checking: () =>
-      h.p(
-        [h.Class('label'), h.AriaLive('polite')],
-        ['Checking every neighbor…'],
-      ),
+      h.p([h.Class('label'), h.AriaLive('polite')], ['Checking every friend…']),
     Idle: () =>
       h.p(
         [h.Class('label'), h.AriaLive('polite')],
         [
           Option.match(lastChecked, {
-            onNone: () => `Up to ${MAX_NEIGHBORS} · shown on your public page`,
+            onNone: () => `Up to ${MAX_FRIENDS} · shown on your public page`,
             onSome: at => `Checked ${formatDateTime(at)}`,
           }),
         ],
@@ -1407,7 +1400,7 @@ const neighborStatusView = (
 }
 
 const suggestionRowView = (
-  suggestion: NeighborSuggestion,
+  suggestion: FriendSuggestion,
   isBusy: boolean,
   h: HtmlBuilder<Message>,
 ): Html =>
@@ -1440,10 +1433,10 @@ const suggestionRowView = (
         [
           h.Type('button'),
           h.Class('key shrink-0 text-sm'),
-          h.AriaLabel(`Add ${suggestion.name} as a neighbor`),
+          h.AriaLabel(`Add ${suggestion.name} as a friend`),
           h.Disabled(isBusy),
           h.OnClick(
-            Message.ClickedAddSuggestedNeighbor({ origin: suggestion.origin }),
+            Message.ClickedAddSuggestedFriend({ origin: suggestion.origin }),
           ),
         ],
         ['+ Add'],
@@ -1453,13 +1446,13 @@ const suggestionRowView = (
 
 // NOTE: Suggestions are filtered against the current list, so one the
 // artist just added drops out without exploring again.
-const neighborSuggestionsView = (
+const friendSuggestionsView = (
   model: Model,
-  neighbors: ReadonlyArray<Neighbor>,
+  friends: ReadonlyArray<Friend>,
   isBusy: boolean,
   h: HtmlBuilder<Message>,
 ): Html => {
-  const isExploring = model.neighborExploration._tag === 'Exploring'
+  const isExploring = model.friendExploration._tag === 'Exploring'
   return h.section(
     [
       h.Class('flex flex-col gap-2 border-t border-alu-dark pt-3'),
@@ -1471,18 +1464,18 @@ const neighborSuggestionsView = (
         [
           h.h3(
             [h.Class('label'), h.Id('suggestions-label')],
-            ['Their neighbors'],
+            ['Their friends'],
           ),
           h.button(
             [
               h.Type('button'),
               h.Class('label hover:text-signal disabled:opacity-40'),
               h.Disabled(isExploring),
-              h.Title('See who your neighbors list'),
-              h.OnClick(Message.ClickedExploreNeighbors()),
+              h.Title('See who your friends list'),
+              h.OnClick(Message.ClickedExploreFriends()),
             ],
             [
-              NeighborExploration.match(model.neighborExploration, {
+              FriendExploration.match(model.friendExploration, {
                 NotStarted: () => '→ Explore',
                 Exploring: () => 'Exploring…',
                 Explored: () => '↻ Explore again',
@@ -1491,35 +1484,35 @@ const neighborSuggestionsView = (
           ),
         ],
       ),
-      NeighborExploration.match(model.neighborExploration, {
+      FriendExploration.match(model.friendExploration, {
         NotStarted: () =>
           h.p(
             [h.Class('text-sm text-ink-soft')],
-            ['Find artists your neighbors list, to add them here too.'],
+            ['Find artists your friends list, to add them here too.'],
           ),
         Exploring: () =>
           h.p(
             [h.Class('label'), h.AriaLive('polite')],
-            ['Reading your neighbors’ pages…'],
+            ['Reading your friends’ pages…'],
           ),
         Explored: ({ suggestions, unreachableCount }) => {
           const fresh = Array.filter(
             suggestions,
             suggestion =>
               !Array.some(
-                neighbors,
-                neighbor => neighbor.origin === suggestion.origin,
+                friends,
+                friend => friend.origin === suggestion.origin,
               ),
           )
           const unreachableNote =
             unreachableCount === 0
               ? ''
-              : ` ${unreachableCount === 1 ? 'One neighbor' : `${unreachableCount} neighbors`} didn’t answer.`
+              : ` ${unreachableCount === 1 ? 'One friend' : `${unreachableCount} friends`} didn’t answer.`
           return Array.match(fresh, {
             onEmpty: () =>
               h.p(
                 [h.Class('text-sm text-ink-soft'), h.AriaLive('polite')],
-                [`Your neighbors don’t list anyone new yet.${unreachableNote}`],
+                [`Your friends don’t list anyone new yet.${unreachableNote}`],
               ),
             onNonEmpty: list =>
               h.div(
@@ -1528,7 +1521,7 @@ const neighborSuggestionsView = (
                   h.ol(
                     [
                       h.Class('divide-y divide-alu-dark'),
-                      h.AriaLabel('Suggested neighbors'),
+                      h.AriaLabel('Suggested friends'),
                     ],
                     Array.map(list, suggestion =>
                       suggestionRowView(suggestion, isBusy, h),
@@ -1549,31 +1542,28 @@ const neighborSuggestionsView = (
   )
 }
 
-const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
-  const isBusy = isNeighborWorkBusy(model.neighborWork)
-  const neighbors = Option.getOrElse(
-    AsyncData.getData(model.neighbors),
-    () => [],
-  )
+const friendsView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const isBusy = isFriendWorkBusy(model.friendWork)
+  const friends = Option.getOrElse(AsyncData.getData(model.friends), () => [])
   return h.section(
     [
       h.Class('panel flex flex-col gap-3 p-4'),
-      h.AriaLabelledBy('neighbors-label'),
+      h.AriaLabelledBy('friends-label'),
     ],
     [
       h.div(
         [h.Class('flex items-center justify-between gap-3')],
         [
-          h.h2([h.Class('label'), h.Id('neighbors-label')], ['Neighbors']),
-          Array.isReadonlyArrayEmpty(neighbors)
+          h.h2([h.Class('label'), h.Id('friends-label')], ['Friends']),
+          Array.isReadonlyArrayEmpty(friends)
             ? h.empty
             : h.button(
                 [
                   h.Type('button'),
                   h.Class('label hover:text-signal disabled:opacity-40'),
                   h.Disabled(isBusy),
-                  h.Title('Read every neighbor’s page again'),
-                  h.OnClick(Message.ClickedCheckNeighbors()),
+                  h.Title('Read every friend’s page again'),
+                  h.OnClick(Message.ClickedCheckFriends()),
                 ],
                 ['↻ Check'],
               ),
@@ -1586,7 +1576,7 @@ const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
         ],
       ),
       h.form(
-        [h.Class('flex gap-2'), h.OnSubmit(Message.SubmittedNeighbor())],
+        [h.Class('flex gap-2'), h.OnSubmit(Message.SubmittedFriend())],
         [
           h.input([
             h.Class('field min-w-0 flex-1'),
@@ -1596,38 +1586,38 @@ const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
             h.Spellcheck(false),
             h.Placeholder('Address, like mara.band'),
             h.AriaLabel('Address of an Audetic site'),
-            h.Value(model.neighborDraft),
-            h.OnInput(value => Message.ChangedNeighborDraft({ value })),
+            h.Value(model.friendDraft),
+            h.OnInput(value => Message.ChangedFriendDraft({ value })),
           ]),
           h.button(
             [
               h.Type('submit'),
               h.Class('key key-signal shrink-0'),
-              h.Disabled(isBusy || model.neighborDraft.trim() === ''),
+              h.Disabled(isBusy || model.friendDraft.trim() === ''),
             ],
-            [model.neighborWork._tag === 'Adding' ? 'Adding…' : 'Add'],
+            [model.friendWork._tag === 'Adding' ? 'Adding…' : 'Add'],
           ),
         ],
       ),
-      neighborStatusView(model.neighborWork, neighbors, h),
+      friendStatusView(model.friendWork, friends, h),
       asyncView(
-        model.neighbors,
+        model.friends,
         data =>
           Array.match(data, {
             onEmpty: () => h.empty,
             onNonEmpty: list =>
               h.ol(
                 [h.Class('divide-y divide-alu-dark')],
-                Array.map(list, (neighbor, index) =>
-                  neighborRowView(neighbor, index, list.length, isBusy, h),
+                Array.map(list, (friend, index) =>
+                  friendRowView(friend, index, list.length, isBusy, h),
                 ),
               ),
           }),
         h,
       ),
-      Array.isReadonlyArrayEmpty(neighbors)
+      Array.isReadonlyArrayEmpty(friends)
         ? h.empty
-        : neighborSuggestionsView(model, neighbors, isBusy, h),
+        : friendSuggestionsView(model, friends, isBusy, h),
     ],
   )
 }
@@ -1643,7 +1633,7 @@ const profileView = (model: Model, h: HtmlBuilder<Message>): Html =>
         [
           photoPanelView(model, h),
           profileFormView(model, draft, false, h),
-          neighborsView(model, h),
+          friendsView(model, h),
         ],
       ),
     Saving: ({ draft }) =>
@@ -1652,7 +1642,7 @@ const profileView = (model: Model, h: HtmlBuilder<Message>): Html =>
         [
           photoPanelView(model, h),
           profileFormView(model, draft, true, h),
-          neighborsView(model, h),
+          friendsView(model, h),
         ],
       ),
   })

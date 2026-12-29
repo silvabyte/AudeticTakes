@@ -4,7 +4,7 @@
 
 import { Array, Schema } from 'effect'
 
-import { Neighbor } from './neighbors'
+import { Friend } from './friends'
 
 // One take in a song's Evolution: how the song sounded at one point, which
 // the artist chose to share. The primary take is always one of them. Its
@@ -101,9 +101,9 @@ export const Catalog = Schema.Struct({
   profile: Profile,
   albums: Schema.Array(CatalogAlbum),
   singles: Schema.Array(Track),
-  // The same neighbors as the manifest. Missing from sites older than Takes
+  // The same friends as the manifest. Missing from sites older than Takes
   // v0.5.
-  neighbors: Schema.optionalKey(Schema.Array(Neighbor)),
+  friends: Schema.optionalKey(Schema.Array(Friend)),
 })
 export type Catalog = typeof Catalog.Type
 

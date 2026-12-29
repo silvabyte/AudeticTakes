@@ -25,7 +25,7 @@ import {
   type EvolutionTake,
   type Profile,
   type ProfileLink,
-  type PublicNeighbor,
+  type PublicFriend,
   PublicTrack,
   type PublicTrack as PublicTrackType,
   SongId,
@@ -754,40 +754,40 @@ const collectView = (
 
 // NOTE: The artist's webring: other Audetic sites they link to. They open in
 // a new tab so whatever is playing keeps playing.
-const neighborHost = (origin: string): string =>
+const friendHost = (origin: string): string =>
   URL.canParse(origin) ? new URL(origin).host : origin
 
-const neighborsView = (
-  neighbors: ReadonlyArray<PublicNeighbor>,
+const friendsView = (
+  friends: ReadonlyArray<PublicFriend>,
   h: HtmlBuilder<Message>,
 ): Html =>
-  Array.match(neighbors, {
+  Array.match(friends, {
     onEmpty: () => h.empty,
     onNonEmpty: list =>
       h.nav(
-        [h.Class('panel px-4 py-3'), h.AriaLabel('Neighbors')],
+        [h.Class('panel px-4 py-3'), h.AriaLabel('Friends')],
         [
           h.div(
             [h.Class('flex items-baseline justify-between gap-3')],
             [
-              h.h2([h.Class('font-medium tracking-tight')], ['Neighbors']),
+              h.h2([h.Class('font-medium tracking-tight')], ['Friends']),
               h.span([h.Class('label')], ['More Audetic artists']),
             ],
           ),
           h.ul(
             [h.Class('divide-y divide-alu-dark')],
-            Array.map(list, neighbor =>
+            Array.map(list, friend =>
               h.keyed('li')(
-                neighbor.origin,
+                friend.origin,
                 [],
                 [
                   h.a(
                     [
-                      h.Href(neighbor.origin),
+                      h.Href(friend.origin),
                       h.Target('_blank'),
                       h.Rel('noopener'),
                       h.AriaLabel(
-                        `${neighbor.name} (${neighborHost(neighbor.origin)})`,
+                        `${friend.name} (${friendHost(friend.origin)})`,
                       ),
                       h.Class('group flex items-center gap-3 py-2'),
                     ],
@@ -798,7 +798,7 @@ const neighborsView = (
                             'min-w-0 flex-1 truncate group-hover:text-signal',
                           ),
                         ],
-                        [neighbor.name],
+                        [friend.name],
                       ),
                       h.span(
                         [
@@ -806,7 +806,7 @@ const neighborsView = (
                             'shrink-0 truncate font-mono text-[10px] text-ink-faint',
                           ),
                         ],
-                        [`${neighborHost(neighbor.origin)} ↗`],
+                        [`${friendHost(friend.origin)} ↗`],
                       ),
                     ],
                   ),
@@ -1066,7 +1066,7 @@ const catalogView = (
             ],
           ),
       aboutView(catalog.profile, h),
-      neighborsView(catalog.neighbors, h),
+      friendsView(catalog.friends, h),
       // DOCK: Play all stays in thumb reach while the list scrolls (sticky).
       // Once something plays, the player bar takes this spot with its own
       // transport, so the dock steps aside.

@@ -156,30 +156,30 @@ export const RecorderSettings = Schema.Struct({
 })
 export type RecorderSettings = typeof RecorderSettings.Type
 
-// NEIGHBORS
+// FRIENDS
 // NOTE: Other Audetic sites the artist links to: a webring with no central
 // registry. Published in the Open Doors manifest and catalog, and shown on
 // the public page.
 
-export const MAX_NEIGHBORS = 50
+export const MAX_FRIENDS = 50
 
-export const PublicNeighbor = Schema.Struct({
+export const PublicFriend = Schema.Struct({
   origin: Schema.String,
   name: Schema.String,
 })
-export type PublicNeighbor = typeof PublicNeighbor.Type
+export type PublicFriend = typeof PublicFriend.Type
 
 // What the artist sees in Setup.
-export const Neighbor = Schema.Struct({
+export const Friend = Schema.Struct({
   origin: Schema.String,
   name: Schema.String,
   addedAt: Schema.Number,
-  // When the neighbor's manifest was last read.
+  // When the friend's manifest was last read.
   maybeVerifiedAt: Schema.OptionFromNullOr(Schema.Number),
   // Whether that manifest listed this site back.
   listsBack: Schema.Boolean,
 })
-export type Neighbor = typeof Neighbor.Type
+export type Friend = typeof Friend.Type
 
 // PUBLIC CATALOG
 // NOTE: The catalog is part of the Open Doors contract that Audetic Tapes and
@@ -229,7 +229,7 @@ export const Catalog = Schema.Struct({
   // Collect links off.
   maybeCollectUrl: Schema.OptionFromNullOr(Schema.String),
   // Absent from sites older than v0.5.
-  neighbors: Schema.Array(PublicNeighbor).pipe(
+  friends: Schema.Array(PublicFriend).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([])),
   ),
 })

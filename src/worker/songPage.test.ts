@@ -38,7 +38,7 @@ const catalog: Catalog = {
   ],
   singles: [PublicTrack.ComingSoon({ songId: teaser, title: 'Ghosts' })],
   maybeCollectUrl: Option.none(),
-  neighbors: [],
+  friends: [],
 }
 
 const origin = 'https://wrens.example'

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The Evolution and Neighbors MCP tools end to end: an agent key, a JSON-RPC
+// The Evolution and Friends MCP tools end to end: an agent key, a JSON-RPC
 // tools/call over HTTP to /mcp, and the real Worker on an in-memory D1 and R2.
 
 import { Schema } from 'effect'
@@ -142,7 +142,7 @@ describe('Evolution tools', () => {
   })
 })
 
-describe('Neighbor tools', () => {
+describe('Friend tools', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
@@ -155,7 +155,7 @@ describe('Neighbor tools', () => {
             url: 'https://mara.band',
             catalog: 'https://mara.band/api/catalog',
             feed: 'https://mara.band/feed.xml',
-            neighbors: [],
+            friends: [],
             evolution: false,
             software: { name: 'audetic-takes', version: '0.5.0' },
           }),
@@ -163,47 +163,47 @@ describe('Neighbor tools', () => {
     )
   })
 
-  it('add, list, reorder and remove neighbors', async () => {
-    const added = await callTool('add_neighbor', { url: 'mara.band' })
+  it('add, list, reorder and remove friends', async () => {
+    const added = await callTool('add_friend', { url: 'mara.band' })
     expect(added.value).toMatchObject({
       origin: 'https://mara.band',
       name: 'Mara',
     })
-    const listed = await callTool('list_neighbors', {})
+    const listed = await callTool('list_friends', {})
     expect(listed.value).toMatchObject({
-      neighbors: [{ origin: 'https://mara.band' }],
+      friends: [{ origin: 'https://mara.band' }],
     })
-    const reordered = await callTool('reorder_neighbors', {
+    const reordered = await callTool('reorder_friends', {
       origins: ['https://mara.band'],
     })
     expect(reordered.isError).toBe(false)
-    const checked = await callTool('check_neighbors', {})
+    const checked = await callTool('check_friends', {})
     expect(checked.value).toMatchObject({
-      neighbors: [{ origin: 'https://mara.band', name: 'Mara' }],
+      friends: [{ origin: 'https://mara.band', name: 'Mara' }],
     })
-    const removed = await callTool('remove_neighbor', {
+    const removed = await callTool('remove_friend', {
       origin: 'https://mara.band',
     })
     expect(removed.value).toEqual({ removedOrigin: 'https://mara.band' })
-    const missing = await callTool('remove_neighbor', {
+    const missing = await callTool('remove_friend', {
       origin: 'https://mara.band',
     })
     expect(missing.isError).toBe(true)
-    expect(missing.text).toContain('list_neighbors')
+    expect(missing.text).toContain('list_friends')
   })
 
   it('explain why a site cannot be added', async () => {
-    const result = await callTool('add_neighbor', { url: 'not a url at all' })
+    const result = await callTool('add_friend', { url: 'not a url at all' })
     expect(result.isError).toBe(true)
     expect(result.text).toContain('Audetic site')
   })
 })
 
-describe('suggest_neighbors', () => {
+describe('suggest_friends', () => {
   const manifest = (
     origin: string,
     name: string,
-    neighbors: ReadonlyArray<string>,
+    friends: ReadonlyArray<string>,
   ) => ({
     v: 1,
     name,
@@ -211,9 +211,9 @@ describe('suggest_neighbors', () => {
     url: origin,
     catalog: `${origin}/api/catalog`,
     feed: `${origin}/feed.xml`,
-    neighbors: neighbors.map(neighbor => ({
-      origin: neighbor,
-      name: neighbor.replace('https://', '').split('.')[0],
+    friends: friends.map(friend => ({
+      origin: friend,
+      name: friend.replace('https://', '').split('.')[0],
     })),
     evolution: false,
     software: { name: 'audetic-takes', version: '0.5.0' },
@@ -242,10 +242,10 @@ describe('suggest_neighbors', () => {
     })
   })
 
-  it('suggests who the neighbors list, but never this site or a neighbor', async () => {
-    await callTool('add_neighbor', { url: 'mara.band' })
-    await callTool('add_neighbor', { url: 'lowtide.example' })
-    const suggested = await callTool('suggest_neighbors', {})
+  it('suggests who the friends list, but never this site or a friend', async () => {
+    await callTool('add_friend', { url: 'mara.band' })
+    await callTool('add_friend', { url: 'lowtide.example' })
+    const suggested = await callTool('suggest_friends', {})
     expect(suggested.value).toEqual({
       suggestions: [
         {
@@ -259,8 +259,8 @@ describe('suggest_neighbors', () => {
     })
   })
 
-  it('suggests nothing without neighbors', async () => {
-    expect((await callTool('suggest_neighbors', {})).value).toEqual({
+  it('suggests nothing without friends', async () => {
+    expect((await callTool('suggest_friends', {})).value).toEqual({
       suggestions: [],
       unreachable: [],
     })

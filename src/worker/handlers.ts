@@ -77,27 +77,25 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
       Effect.andThen(requireArtist, Studio.updateRecorderSettings(payload)),
     )
     .handle('fans', () => Effect.andThen(requireArtist, Studio.listFans))
-    .handle('neighbors', () =>
-      Effect.andThen(requireArtist, Studio.listNeighbors),
-    )
-    .handle('addNeighbor', ({ payload }) =>
+    .handle('friends', () => Effect.andThen(requireArtist, Studio.listFriends))
+    .handle('addFriend', ({ payload }) =>
       Effect.andThen(
         requireArtist,
         Effect.flatMap(ownOrigins, origins =>
-          Studio.addNeighbor(payload.url, origins),
+          Studio.addFriend(payload.url, origins),
         ),
       ),
     )
-    .handle('removeNeighbor', ({ query }) =>
-      Effect.andThen(requireArtist, Studio.removeNeighbor(query.origin)),
+    .handle('removeFriend', ({ query }) =>
+      Effect.andThen(requireArtist, Studio.removeFriend(query.origin)),
     )
-    .handle('arrangeNeighbors', ({ payload }) =>
-      Effect.andThen(requireArtist, Studio.arrangeNeighbors(payload.origins)),
+    .handle('arrangeFriends', ({ payload }) =>
+      Effect.andThen(requireArtist, Studio.arrangeFriends(payload.origins)),
     )
-    .handle('checkNeighbors', () =>
+    .handle('checkFriends', () =>
       Effect.andThen(
         requireArtist,
-        Effect.flatMap(ownOrigins, Studio.checkNeighbors),
+        Effect.flatMap(ownOrigins, Studio.checkFriends),
       ),
     ),
 )

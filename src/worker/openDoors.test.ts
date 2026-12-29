@@ -172,7 +172,7 @@ describe('the manifest', () => {
       url: origin,
       catalog: `${origin}/api/catalog`,
       feed: `${origin}/feed.xml`,
-      neighbors: [],
+      friends: [],
       evolution: false,
       software: { name: 'audetic-takes', version: softwareVersion },
     })
@@ -235,8 +235,8 @@ describe('the catalog', () => {
   it('decodes the contract fixtures', () => {
     const decode = Schema.decodeUnknownSync(Catalog)
     expect(decode(fixtures['catalog']).singles).toHaveLength(1)
-    expect(decode(fixtures['catalog']).neighbors).toEqual([])
-    expect(decode(fixtures['catalogV05']).neighbors).toHaveLength(2)
+    expect(decode(fixtures['catalog']).friends).toEqual([])
+    expect(decode(fixtures['catalogV05']).friends).toHaveLength(2)
     expect(decode(fixtures['catalog']).profile.bio).toBe('')
     for (const name of [
       'catalog',

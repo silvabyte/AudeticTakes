@@ -104,7 +104,7 @@ export const manifestFor = (catalog: Catalog, origin: string): Manifest => ({
   url: origin,
   catalog: `${origin}${catalogPath}`,
   feed: `${origin}${feedPath}`,
-  neighbors: catalog.neighbors,
+  friends: catalog.friends,
   evolution: Array.some(publicTracks(catalog), track =>
     PublicTrack.match(track, {
       Playable: ({ evolution }) => Array.isReadonlyArrayNonEmpty(evolution),

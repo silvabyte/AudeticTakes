@@ -1,6 +1,6 @@
-// Sites the artist's neighbors list that the artist doesn't: suggestions for
-// new neighbors. Setup finds them in the browser (../neighborSuggestions.ts)
-// and the suggest_neighbors MCP tool in the Worker (../worker/studio.ts);
+// Sites the artist's friends list that the artist doesn't: suggestions for
+// new friends. Setup finds them in the browser (../friendSuggestions.ts)
+// and the suggest_friends MCP tool in the Worker (../worker/studio.ts);
 // both rank what a walk of the ring found with suggestionsFrom.
 
 import { Array, Option, Order, Schema } from 'effect'
@@ -11,21 +11,21 @@ import {
   normalizeOrigin,
 } from '@audetic/open-doors'
 
-export const NeighborSuggestion = Schema.Struct({
+export const FriendSuggestion = Schema.Struct({
   origin: Schema.String,
   name: Schema.String,
-  // The names of the neighbors that list it, in the artist's order.
+  // The names of the friends that list it, in the artist's order.
   viaNames: Schema.Array(Schema.String),
 })
-export type NeighborSuggestion = typeof NeighborSuggestion.Type
+export type FriendSuggestion = typeof FriendSuggestion.Type
 
 export const MAX_SUGGESTIONS = 12
 
 export interface SuggestionOptions {
   // How far from the walk's start the suggestions sit: 2 when the walk
-  // starts at this site, 1 when it starts at its neighbors.
+  // starts at this site, 1 when it starts at its friends.
   readonly ringHops: number
-  // Addresses that are this site, or already its neighbors.
+  // Addresses that are this site, or already its friends.
   readonly excluded: ReadonlyArray<string>
 }
 
@@ -35,12 +35,12 @@ const byListers = Order.flip(
   ),
 )
 
-// Sites listed by the most neighbors come first; ties keep the order the
-// walk found them in, which follows the artist's order of neighbors.
+// Sites listed by the most friends come first; ties keep the order the
+// walk found them in, which follows the artist's order of friends.
 export const suggestionsFrom = (
   exploration: Exploration,
   { ringHops, excluded }: SuggestionOptions,
-): ReadonlyArray<NeighborSuggestion> => {
+): ReadonlyArray<FriendSuggestion> => {
   const excludedOrigins = Array.getSomes(Array.map(excluded, normalizeOrigin))
   const nameOf = (origin: string): string =>
     Option.match(

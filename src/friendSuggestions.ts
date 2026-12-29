@@ -1,4 +1,4 @@
-// Neighbor suggestions for Setup, found in the browser: it walks the ring two
+// Friend suggestions for Setup, found in the browser: it walks the ring two
 // hops out from this site, reading each manifest straight from its site
 // (Open Doors manifests are readable from any origin). Nothing goes through
 // the Worker, so exploring costs it no requests.
@@ -10,13 +10,13 @@ import {
   type ExploredSite,
   decodeManifest,
   manifestUrl,
-  walkNeighbors,
+  walkFriends,
 } from '@audetic/open-doors'
 
 import {
-  type NeighborSuggestion,
+  type FriendSuggestion,
   suggestionsFrom,
-} from './shared/neighborSuggestions'
+} from './shared/friendSuggestions'
 
 const MANIFEST_TIMEOUT = Duration.seconds(8)
 
@@ -36,11 +36,11 @@ export const readManifestInBrowser = (origin: string) =>
   }).pipe(Effect.timeout(MANIFEST_TIMEOUT))
 
 // NOTE: The walk starts from this site, so its own manifest names the
-// address it publishes (its own domain, when it has one). A neighbor listing
+// address it publishes (its own domain, when it has one). A friend listing
 // that address, or the one Setup is open on, is listing this site.
-export const suggestNeighbors = (
+export const suggestFriends = (
   exploration: Exploration,
-): ReadonlyArray<NeighborSuggestion> =>
+): ReadonlyArray<FriendSuggestion> =>
   suggestionsFrom(exploration, {
     ringHops: 2,
     excluded: Array.flatMap(
@@ -57,13 +57,13 @@ export const suggestNeighbors = (
 // Walks two hops out from `ownOrigin`, the address Setup is open on.
 export const exploreFrom = (ownOrigin: string) =>
   Effect.map(
-    walkNeighbors({
+    walkFriends({
       from: [ownOrigin],
       readManifest: readManifestInBrowser,
       hops: 2,
     }),
     exploration => ({
-      suggestions: suggestNeighbors(exploration),
+      suggestions: suggestFriends(exploration),
       unreachableCount: Array.length(
         Array.filter(exploration.unreachable, origin => origin !== ownOrigin),
       ),

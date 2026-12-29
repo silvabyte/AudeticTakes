@@ -20,11 +20,11 @@ import {
   type Manifest,
   collectSiteUrl,
   decodeManifest,
-  listsNeighbor,
+  listsFriend,
   manifestUrl,
   normalizeOrigin,
   siteName,
-  walkNeighbors,
+  walkFriends,
 } from '@audetic/open-doors'
 
 import {
@@ -44,7 +44,7 @@ import {
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
   MAX_LINER_NOTE_LENGTH,
-  MAX_NEIGHBORS,
+  MAX_FRIENDS,
   PublicTrack,
   type PublicTrack as PublicTrackType,
   type RecorderSettings,
@@ -57,8 +57,8 @@ import {
   findPublicTrack,
 } from '../shared/domain'
 import { fansCsvFileName, fansToCsv } from '../shared/fanCsv'
+import { suggestionsFrom } from '../shared/friendSuggestions'
 import { cleanLinks } from '../shared/links'
-import { suggestionsFrom } from '../shared/neighborSuggestions'
 import {
   evolutionOf,
   evolutionPreview,
@@ -628,7 +628,7 @@ const byCreatedAt = Order.mapInput(Order.Number, (song: Song) => song.createdAt)
 export const catalog = (origin: string) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const [profile, songs, takes, albums, maybeCollectUrl, neighbors] =
+    const [profile, songs, takes, albums, maybeCollectUrl, friends] =
       yield* Effect.all(
         [
           store.profile,
@@ -636,7 +636,7 @@ export const catalog = (origin: string) =>
           store.listAllTakes,
           store.listAlbums,
           collectUrl(origin),
-          store.listNeighbors,
+          store.listFriends,
         ],
         { concurrency: 'unbounded' },
       )
@@ -679,7 +679,7 @@ export const catalog = (origin: string) =>
       albums: publicAlbums,
       singles,
       maybeCollectUrl,
-      neighbors: Array.map(neighbors, ({ origin, name }) => ({ origin, name })),
+      friends: Array.map(friends, ({ origin, name }) => ({ origin, name })),
     }
     return result
   })
@@ -706,10 +706,10 @@ export const songLink = (songId: SongId, origin: string) =>
     }
   })
 
-// NEIGHBORS
-// NOTE: Adding or checking a neighbor reads its Open Doors manifest, so only
-// sites that speak the contract can be neighbors, and the name shown is the
-// one the neighbor gave itself. The read is I/O, not CPU, so it fits the free
+// FRIENDS
+// NOTE: Adding or checking a friend reads its Open Doors manifest, so only
+// sites that speak the contract can be friends, and the name shown is the
+// one the friend gave itself. The read is I/O, not CPU, so it fits the free
 // plan's budget. It is capped all the same, because the other end may be
 // slow, huge or hostile: one deadline covers every redirect and the whole
 // body, the body is read only up to MAX_MANIFEST_BYTES, and redirects are
@@ -723,7 +723,7 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ])
 
-export class NeighborUnreadable extends Data.TaggedError('NeighborUnreadable')<{
+export class FriendUnreadable extends Data.TaggedError('FriendUnreadable')<{
   readonly message: string
 }> {}
 
@@ -733,7 +733,7 @@ interface ReadManifest {
   readonly origin: string
 }
 
-const unreadable = (message: string) => new NeighborUnreadable({ message })
+const unreadable = (message: string) => new FriendUnreadable({ message })
 
 type FetchedManifest =
   | { readonly _tag: 'Body'; readonly url: string; readonly text: string }
@@ -795,7 +795,7 @@ export const readManifest = (origin: string) =>
     }).pipe(
       Effect.timeout(MANIFEST_TIMEOUT),
       Effect.mapError(error =>
-        error instanceof NeighborUnreadable
+        error instanceof FriendUnreadable
           ? error
           : unreadable(`${origin} took too long to answer.`),
       ),
@@ -839,10 +839,10 @@ export const readManifest = (origin: string) =>
     )
   })
 
-export const listNeighbors = Store.use(store => store.listNeighbors)
+export const listFriends = Store.use(store => store.listFriends)
 
 const listsAny = (manifest: Manifest, origins: ReadonlyArray<string>) =>
-  Array.some(origins, origin => listsNeighbor(manifest, origin))
+  Array.some(origins, origin => listsFriend(manifest, origin))
 
 const sameSite = (left: string, right: string): boolean =>
   Option.exists(normalizeOrigin(left), origin =>
@@ -851,8 +851,8 @@ const sameSite = (left: string, right: string): boolean =>
 
 // `url` is whatever the artist typed or pasted: a bare host, a site link or a
 // song link. `ownOrigins` are this site's addresses (its own domain and the
-// one the request came in on), which can't be its own neighbor.
-export const addNeighbor = (url: string, ownOrigins: ReadonlyArray<string>) =>
+// one the request came in on), which can't be its own friend.
+export const addFriend = (url: string, ownOrigins: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
     const maybeOrigin = normalizeOrigin(url)
@@ -861,22 +861,22 @@ export const addNeighbor = (url: string, ownOrigins: ReadonlyArray<string>) =>
         message: 'Paste the address of an Audetic site, such as mara.band.',
       })
     }
-    const neighbors = yield* store.listNeighbors
+    const friends = yield* store.listFriends
     const refuse = (origin: string): Option.Option<Invalid | Conflict> =>
       Array.some(ownOrigins, own => sameSite(origin, own))
         ? Option.some(new Invalid({ message: 'That’s your own site.' }))
-        : Array.some(neighbors, neighbor => sameSite(neighbor.origin, origin))
+        : Array.some(friends, friend => sameSite(friend.origin, origin))
           ? Option.some(
-              new Conflict({ message: 'That site is already a neighbor.' }),
+              new Conflict({ message: 'That site is already a friend.' }),
             )
           : Option.none()
     const refusal = refuse(maybeOrigin.value)
     if (Option.isSome(refusal)) {
       return yield* refusal.value
     }
-    if (neighbors.length >= MAX_NEIGHBORS) {
+    if (friends.length >= MAX_FRIENDS) {
       return yield* new Invalid({
-        message: `You can list up to ${MAX_NEIGHBORS} neighbors.`,
+        message: `You can list up to ${MAX_FRIENDS} friends.`,
       })
     }
     const read = yield* readManifest(maybeOrigin.value).pipe(
@@ -893,74 +893,71 @@ export const addNeighbor = (url: string, ownOrigins: ReadonlyArray<string>) =>
       return yield* new Invalid({ message: 'That’s your own site.' })
     }
     const now = yield* Clock.currentTimeMillis
-    const added = yield* store.addNeighbor(
+    const added = yield* store.addFriend(
       read.origin,
       {
         name: siteName(read.manifest.name, read.origin),
         verifiedAt: now,
         listsBack: listsAny(read.manifest, ownOrigins),
       },
-      MAX_NEIGHBORS,
+      MAX_FRIENDS,
     )
     if (Option.isSome(added)) {
       return added.value
     }
-    // NOTE: Something else added a neighbor while this one was being read.
-    const latest = yield* store.listNeighbors
-    return yield* latest.length >= MAX_NEIGHBORS
+    // NOTE: Something else added a friend while this one was being read.
+    const latest = yield* store.listFriends
+    return yield* latest.length >= MAX_FRIENDS
       ? new Invalid({
-          message: `You can list up to ${MAX_NEIGHBORS} neighbors.`,
+          message: `You can list up to ${MAX_FRIENDS} friends.`,
         })
-      : new Conflict({ message: 'That site is already a neighbor.' })
+      : new Conflict({ message: 'That site is already a friend.' })
   })
 
-export const removeNeighbor = (origin: string) =>
+export const removeFriend = (origin: string) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const neighbors = yield* store.listNeighbors
-    const maybeNeighbor = Array.findFirst(neighbors, neighbor =>
-      sameSite(neighbor.origin, origin),
+    const friends = yield* store.listFriends
+    const maybeFriend = Array.findFirst(friends, friend =>
+      sameSite(friend.origin, origin),
     )
-    if (Option.isNone(maybeNeighbor)) {
-      return yield* new NotFound({ resource: 'neighbor' })
+    if (Option.isNone(maybeFriend)) {
+      return yield* new NotFound({ resource: 'friend' })
     }
-    yield* store.removeNeighbor(maybeNeighbor.value.origin)
+    yield* store.removeFriend(maybeFriend.value.origin)
   })
 
-// `origins` must name every neighbor exactly once, in the new order.
-export const arrangeNeighbors = (origins: ReadonlyArray<string>) =>
+// `origins` must name every friend exactly once, in the new order.
+export const arrangeFriends = (origins: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const neighbors = yield* store.listNeighbors
+    const friends = yield* store.listFriends
     const ordered = Array.map(origins, origin =>
-      Array.findFirst(neighbors, neighbor => sameSite(neighbor.origin, origin)),
+      Array.findFirst(friends, friend => sameSite(friend.origin, origin)),
     )
-    const stored = Array.map(
-      Array.getSomes(ordered),
-      neighbor => neighbor.origin,
-    )
+    const stored = Array.map(Array.getSomes(ordered), friend => friend.origin)
     const isPermutation =
       Array.every(ordered, Option.isSome) &&
-      new Set(stored).size === neighbors.length &&
-      stored.length === neighbors.length
+      new Set(stored).size === friends.length &&
+      stored.length === friends.length
     if (!isPermutation) {
       return yield* new Invalid({
-        message: 'List every neighbor exactly once, in the order you want.',
+        message: 'List every friend exactly once, in the order you want.',
       })
     }
-    yield* store.arrangeNeighbors(stored)
-    return yield* store.listNeighbors
+    yield* store.arrangeFriends(stored)
+    return yield* store.listFriends
   })
 
-// Sites the neighbors list that this site doesn't, read from each
-// neighbor's manifest (one request per neighbor, like checkNeighbors).
-// Setup finds the same in the browser; see ../neighborSuggestions.ts.
-export const suggestNeighbors = (ownOrigins: ReadonlyArray<string>) =>
+// Sites the friends list that this site doesn't, read from each
+// friend's manifest (one request per friend, like checkFriends).
+// Setup finds the same in the browser; see ../friendSuggestions.ts.
+export const suggestFriends = (ownOrigins: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const neighbors = yield* store.listNeighbors
-    const origins = Array.map(neighbors, neighbor => neighbor.origin)
-    const exploration = yield* walkNeighbors({
+    const friends = yield* store.listFriends
+    const origins = Array.map(friends, friend => friend.origin)
+    const exploration = yield* walkFriends({
       from: origins,
       readManifest: origin =>
         Effect.map(readManifest(origin), ({ manifest }) => manifest),
@@ -975,29 +972,29 @@ export const suggestNeighbors = (ownOrigins: ReadonlyArray<string>) =>
     }
   })
 
-// Reads every neighbor's manifest again, to pick up new names and whether
-// they list this site back. A neighbor that can't be read keeps what it had;
+// Reads every friend's manifest again, to pick up new names and whether
+// they list this site back. A friend that can't be read keeps what it had;
 // its verifiedAt shows when it last answered.
-export const checkNeighbors = (ownOrigins: ReadonlyArray<string>) =>
+export const checkFriends = (ownOrigins: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
-    const neighbors = yield* store.listNeighbors
+    const friends = yield* store.listFriends
     yield* Effect.forEach(
-      neighbors,
-      neighbor =>
-        readManifest(neighbor.origin).pipe(
+      friends,
+      friend =>
+        readManifest(friend.origin).pipe(
           Effect.flatMap(read =>
             Effect.flatMap(Clock.currentTimeMillis, now =>
-              store.recordNeighborCheck(neighbor.origin, {
-                name: siteName(read.manifest.name, neighbor.name),
+              store.recordFriendCheck(friend.origin, {
+                name: siteName(read.manifest.name, friend.name),
                 verifiedAt: now,
                 listsBack: listsAny(read.manifest, ownOrigins),
               }),
             ),
           ),
-          Effect.catchTag('NeighborUnreadable', () => Effect.void),
+          Effect.catchTag('FriendUnreadable', () => Effect.void),
         ),
       { concurrency: 4, discard: true },
     )
-    return yield* store.listNeighbors
+    return yield* store.listFriends
   })

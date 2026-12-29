@@ -22,9 +22,9 @@ export const fixtures: Readonly<Record<string, unknown>> = {
   // page before Open Doors: the profile's bio, links and photo, but no
   // maybeReleasedAt, and no manifest to find it by.
   catalogBandPage,
-  // GET /.well-known/audetic.json from Takes v0.5: neighbors and evolution.
+  // GET /.well-known/audetic.json from Takes v0.5: friends and evolution.
   manifestV05,
   // GET /api/catalog from Takes v0.5: Playable tracks carry their evolution,
-  // the catalog its neighbors, and the profile the band page's fields.
+  // the catalog its friends, and the profile the band page's fields.
   catalogV05,
 }

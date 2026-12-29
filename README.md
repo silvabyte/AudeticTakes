@@ -76,11 +76,11 @@ Chat apps whose connectors only take a URL and then ask you to sign in (OAuth) a
 
 Your public page has a podcast feed at `/feed.xml`: paste your page's address into a podcast app and released songs show up there. The **+ Tapes** link on your public page lets fans follow you, or save a song, in [Audetic Tapes](https://tapes.audetic.link), the Audetic fan app. Your music still streams from your own app, and Tapes never tells you, or anyone else, who follows you.
 
-Other apps can read what your public page already shows: your name, your released songs and teasers, the audio of each released song's primary take, any takes you shared in a song's Evolution, and your neighbors. Nothing private is shared.
+Other apps can read what your public page already shows: your name, your released songs and teasers, the audio of each released song's primary take, any takes you shared in a song's Evolution, and your friends. Nothing private is shared.
 
 **Evolution** lets fans hear how a song grew. On a song's **Evolution** tab, switch on the earlier takes you want to share and add a liner note to any of them. Fans can play them once the song is Released, but can't download them, and never see your take labels. It's off until you switch a take on.
 
-**Neighbors** link your page to other Audetic artists. Add them under **Setup → Profile → Neighbors**, where **Their neighbors → Explore** also suggests artists your neighbors list. They're listed on your public page, and fans exploring in Audetic Tapes can wander from you to your neighbors and theirs, with no central directory in between. To send the **+ Tapes** link somewhere else, set `TAPES_URL` to another Tapes address; set it to `off` to hide it. (For now `TAPES_URL` only takes effect when you deploy from your computer.)
+**Friends** link your page to other Audetic artists. Add them under **Setup → Profile → Friends**, where **Their friends → Explore** also suggests artists your friends list. They're listed on your public page, and fans exploring in Audetic Tapes can wander from you to your friends and theirs, with no central directory in between. To send the **+ Tapes** link somewhere else, set `TAPES_URL` to another Tapes address; set it to `off` to hide it. (For now `TAPES_URL` only takes effect when you deploy from your computer.)
 
 ### Getting updates
 

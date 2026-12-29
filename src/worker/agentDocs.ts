@@ -185,7 +185,7 @@ const audioPaths = {
       operationId: 'openDoors.manifest',
       summary: 'Open Doors manifest',
       description:
-        'What this site is and where its public reads are: name, tagline, catalog and feed URLs, neighbors, software and version. Read by Audetic Tapes and other apps.',
+        'What this site is and where its public reads are: name, tagline, catalog and feed URLs, friends, software and version. Read by Audetic Tapes and other apps.',
       security: [],
       responses: { '200': { description: 'application/json' } },
     },
@@ -316,7 +316,7 @@ export const openApiDocument = (origin: string) => {
 
 export const llmsTxt = (origin: string) => `# Audetic Takes
 
-> One artist's (or band's) song workshop and public music page. An agent with an agent key acts as the artist: it can manage songs, takes (audio recordings), versioned lyrics, albums, release status, each song's Evolution, the public profile (bio, links, photo), neighbors, and read and export the fan list.
+> One artist's (or band's) song workshop and public music page. An agent with an agent key acts as the artist: it can manage songs, takes (audio recordings), versioned lyrics, albums, release status, each song's Evolution, the public profile (bio, links, photo), friends, and read and export the fan list.
 
 ## Connect
 
@@ -334,7 +334,7 @@ export const llmsTxt = (origin: string) => `# Audetic Takes
 - Evolution: the takes of a Released song the artist chose to share so fans can hear how it grew, oldest first, with the primary take marked. Off until the artist shares a take (MCP share_take_in_evolution, or PATCH /api/takes/<takeId> with \`isShared\`). Each take can carry a public liner note of up to 500 characters (set_take_liner_note, or \`maybeLinerNote\`). Take labels stay private. get_evolution shows what fans hear, or will hear once the song is Released.
 - Profile: what the public page says about the artist: name, one-line tagline, a short bio, links elsewhere (socials, streaming, shop, booking email; each shows its platform's icon, read from the URL) and one band photo, which is also the preview image for shared links.
 - Fans: people who signed up publicly. Their contact details are private.
-- Neighbors: other Audetic sites the artist links to (up to 50, in the artist's order), listed on the public page and in the manifest. MCP tools list_neighbors, add_neighbor, remove_neighbor and reorder_neighbors manage them (or \`/api/neighbors\`). Adding one reads its manifest, so the address must be a live Audetic site. \`listsBack\` says whether the neighbor lists this site too; check_neighbors refreshes names and listings. suggest_neighbors finds sites the neighbors list that this site doesn't, most-listed first.
+- Friends: other Audetic sites the artist links to (up to 50, in the artist's order), listed on the public page and in the manifest. MCP tools list_friends, add_friend, remove_friend and reorder_friends manage them (or \`/api/friends\`). Adding one reads its manifest, so the address must be a live Audetic site. \`listsBack\` says whether the friend lists this site too; check_friends refreshes names and listings. suggest_friends finds sites the friends list that this site doesn't, most-listed first.
 - Recorder settings: the count-in, a silent countdown in seconds (0 to 10, default 3) before the app's recorder starts a take.
 
 ## Audio
@@ -361,12 +361,12 @@ export const llmsTxt = (origin: string) => `# Audetic Takes
 
 Public reads any site or app may make, cross-origin (\`Access-Control-Allow-Origin: *\`, never with credentials). Audetic Tapes, the fan app, uses them to let fans follow the artist and collect songs; audio always streams from this site.
 
-- Manifest: \`${origin}${manifestPath}\` names the site, links its catalog and feed, lists its neighbors, and says (\`evolution\`) whether any song has an Evolution.
-- Catalog: \`${origin}${catalogPath}\` is what the public page shows (the MCP tool get_public_catalog returns the same). Released songs carry \`maybeReleasedAt\` and \`evolution\` (empty unless the artist shared earlier takes). The catalog also lists \`neighbors\`. \`maybeCollectUrl\` is the link that collects this site in Audetic Tapes.
+- Manifest: \`${origin}${manifestPath}\` names the site, links its catalog and feed, lists its friends, and says (\`evolution\`) whether any song has an Evolution.
+- Catalog: \`${origin}${catalogPath}\` is what the public page shows (the MCP tool get_public_catalog returns the same). Released songs carry \`maybeReleasedAt\` and \`evolution\` (empty unless the artist shared earlier takes). The catalog also lists \`friends\`. \`maybeCollectUrl\` is the link that collects this site in Audetic Tapes.
 - Feed: \`${origin}${feedPath}\` is a podcast feed of released songs, for podcast apps.
 - A released song's audio: \`${origin}${songPagePrefix}<songId>/audio\` redirects to its current primary take.
 - Only the primary take of a Released song and the takes shared in its Evolution are public; Evolution takes stream but cannot be downloaded. Every other take, and every take of a Private or Shadow song, answers 404.
-- Neighbors form a webring with no central index: read a neighbor's manifest to find its neighbors. Audetic Tapes walks it two hops deep.
+- Friends form a webring with no central index: read a friend's manifest to find its friends. Audetic Tapes walks it two hops deep.
 `
 
 export const AgentDocRoutes = Layer.mergeAll(
