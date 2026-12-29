@@ -22,7 +22,9 @@ import {
   AddNeighbor,
   ArrangeNeighbors,
   CheckNeighbors,
+  ExploreNeighbors,
   Message,
+  NeighborExploration,
   NeighborWork,
   OutMessage,
   PhotoChange,
@@ -520,6 +522,68 @@ describe('setup neighbors', () => {
       ),
       message(Message.ClickedCheckNeighbors()),
       Command.expectNone(),
+    )
+  })
+})
+
+describe('setup neighbor suggestions', () => {
+  const kelpSuggestion = {
+    origin: kelp.origin,
+    name: 'Kelp',
+    viaNames: ['Mara'],
+  }
+
+  test('exploring walks the ring, then adding a suggestion adds it', () => {
+    story(
+      update,
+      given(withNeighbors([mara])),
+      message(Message.ClickedExploreNeighbors()),
+      model(exploring => {
+        expect(exploring.neighborExploration).toEqual(
+          NeighborExploration.Exploring(),
+        )
+      }),
+      Command.resolve(
+        ExploreNeighbors,
+        Message.CompletedExploreNeighbors({
+          suggestions: [kelpSuggestion],
+          unreachableCount: 0,
+        }),
+      ),
+      model(explored => {
+        expect(explored.neighborExploration).toEqual(
+          NeighborExploration.Explored({
+            suggestions: [kelpSuggestion],
+            unreachableCount: 0,
+          }),
+        )
+      }),
+      message(Message.ClickedAddSuggestedNeighbor({ origin: kelp.origin })),
+      model(adding => {
+        expect(adding.neighborWork).toEqual(NeighborWork.Adding())
+      }),
+      Command.resolve(
+        AddNeighbor({ url: kelp.origin }),
+        Message.SucceededAddNeighbor({ neighbors: [mara, kelp] }),
+      ),
+      model(added => {
+        expect(added.neighborWork).toEqual(NeighborWork.Idle())
+      }),
+    )
+  })
+
+  test('adds nothing while another change is saving', () => {
+    story(
+      update,
+      given(
+        modifyFields(withNeighbors([mara]), {
+          neighborWork: () => NeighborWork.Saving(),
+        }),
+      ),
+      message(Message.ClickedAddSuggestedNeighbor({ origin: kelp.origin })),
+      model(still => {
+        expect(still.neighborWork).toEqual(NeighborWork.Saving())
+      }),
     )
   })
 })

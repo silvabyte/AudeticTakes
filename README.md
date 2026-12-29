@@ -80,7 +80,7 @@ Other apps can read what your public page already shows: your name, your release
 
 **Evolution** lets fans hear how a song grew. On a song's **Evolution** tab, switch on the earlier takes you want to share and add a liner note to any of them. Fans can play them once the song is Released, but can't download them, and never see your take labels. It's off until you switch a take on.
 
-**Neighbors** link your page to other Audetic artists. Add them under **Setup → Profile → Neighbors**. They're listed on your public page, and fans exploring in Audetic Tapes can wander from you to your neighbors and theirs, with no central directory in between. To send the **+ Tapes** link somewhere else, set `TAPES_URL` to another Tapes address; set it to `off` to hide it. (For now `TAPES_URL` only takes effect when you deploy from your computer.)
+**Neighbors** link your page to other Audetic artists. Add them under **Setup → Profile → Neighbors**, where **Their neighbors → Explore** also suggests artists your neighbors list. They're listed on your public page, and fans exploring in Audetic Tapes can wander from you to your neighbors and theirs, with no central directory in between. To send the **+ Tapes** link somewhere else, set `TAPES_URL` to another Tapes address; set it to `off` to hide it. (For now `TAPES_URL` only takes effect when you deploy from your computer.)
 
 ### Getting updates
 

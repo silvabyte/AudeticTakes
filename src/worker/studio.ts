@@ -24,6 +24,7 @@ import {
   manifestUrl,
   normalizeOrigin,
   siteName,
+  walkNeighbors,
 } from '@audetic/open-doors'
 
 import {
@@ -57,6 +58,7 @@ import {
 } from '../shared/domain'
 import { fansCsvFileName, fansToCsv } from '../shared/fanCsv'
 import { cleanLinks } from '../shared/links'
+import { suggestionsFrom } from '../shared/neighborSuggestions'
 import {
   evolutionOf,
   evolutionPreview,
@@ -942,6 +944,29 @@ export const arrangeNeighbors = (origins: ReadonlyArray<string>) =>
     }
     yield* store.arrangeNeighbors(stored)
     return yield* store.listNeighbors
+  })
+
+// Sites the neighbors list that this site doesn't, read from each
+// neighbor's manifest (one request per neighbor, like checkNeighbors).
+// Setup finds the same in the browser; see ../neighborSuggestions.ts.
+export const suggestNeighbors = (ownOrigins: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const neighbors = yield* store.listNeighbors
+    const origins = Array.map(neighbors, neighbor => neighbor.origin)
+    const exploration = yield* walkNeighbors({
+      from: origins,
+      readManifest: origin =>
+        Effect.map(readManifest(origin), ({ manifest }) => manifest),
+      hops: 1,
+    })
+    return {
+      suggestions: suggestionsFrom(exploration, {
+        ringHops: 1,
+        excluded: [...ownOrigins, ...origins],
+      }),
+      unreachable: exploration.unreachable,
+    }
   })
 
 // Reads every neighbor's manifest again, to pick up new names and whether

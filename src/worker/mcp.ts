@@ -53,6 +53,7 @@ import {
   linkPlatform,
   linkPlatformName,
 } from '../shared/links'
+import { NeighborSuggestion } from '../shared/neighborSuggestions'
 import { canonicalOrigin, siteDomainHostname } from '../shared/siteDomain'
 import { fileExtension, takeFileName } from '../shared/takeFile'
 import { AUDIO_LINK_TTL, signedAudioLink } from './audioLinks'
@@ -528,6 +529,20 @@ const CheckNeighbors = artistTool(
   { ...EDIT, openWorld: true },
 )
 
+const SuggestNeighbors = artistTool(
+  'suggest_neighbors',
+  {
+    description:
+      'Suggest new neighbors: Audetic sites the current neighbors list that this site does not, most-listed first, with the names of the neighbors that list each. Reads every neighbor’s manifest; `unreachable` names neighbors that did not answer. Add one with add_neighbor.',
+    parameters: Tool.EmptyParams,
+    success: Schema.Struct({
+      suggestions: Schema.Array(NeighborSuggestion),
+      unreachable: Schema.Array(Schema.String),
+    }),
+  },
+  { ...READ, idempotent: false, openWorld: true },
+)
+
 const DeleteTake = artistTool(
   'delete_take',
   {
@@ -855,6 +870,7 @@ export const ArtistTools = Toolkit.make(
   RemoveNeighbor,
   ReorderNeighbors,
   CheckNeighbors,
+  SuggestNeighbors,
 )
 
 export type ArtistToolName = keyof typeof ArtistTools.tools
@@ -1403,6 +1419,9 @@ const ArtistToolHandlers = ArtistTools.toLayer({
         neighbors => ({ neighbors }),
       ),
     ),
+
+  suggest_neighbors: () =>
+    asTool(Effect.flatMap(ownOrigins, Studio.suggestNeighbors)),
 })
 
 // SERVER
@@ -1416,7 +1435,7 @@ Vocabulary:
 - Album: an ordered collection of songs. Songs not on an album are singles.
 - Release status: Private (only the artist sees it), Shadow (shown publicly greyed out as "coming soon", not playable), Released (the public can play its primary take). get_public_catalog shows exactly what the public sees.
 - Evolution: a Released song can also share earlier takes, so fans hear how it grew (share_take_in_evolution, off by default for every take). Fans see a shared take's number, date and public liner note (set_take_liner_note), never its private label, and can stream it but not download it. get_evolution previews it.
-- Neighbors: other Audetic sites the artist links to from their public page, a webring fan apps walk to discover artists (list_neighbors, add_neighbor).
+- Neighbors: other Audetic sites the artist links to from their public page, a webring fan apps walk to discover artists (list_neighbors, add_neighbor; suggest_neighbors finds who the neighbors list).
 - Profile: what the public page says about the artist: the artist or band name, a one-line tagline, a short bio, links to the artist elsewhere (socials, streaming, shop, booking email; each gets its platform's icon) and one band photo, which is also the preview image when the page or a song is shared.
 - Fans: people who signed up on the public page; their contact details are private.
 - Recorder settings: the count-in, a silent countdown in seconds before the app's recorder starts a take (default 3, 0 turns it off).
@@ -1516,4 +1535,6 @@ export const otherToolCoverage = {
   fansCsv: ['export_fans'],
   catalog: ['get_public_catalog'],
   songPage: ['get_song_link'],
+  // Setup explores the ring in the browser (src/neighborSuggestions.ts).
+  neighborSuggestions: ['suggest_neighbors'],
 } satisfies Record<string, ReadonlyArray<ArtistToolName>>

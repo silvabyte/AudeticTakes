@@ -14,7 +14,7 @@ import {
 } from 'vitest'
 
 import { createAgentKey } from './agentKeys'
-import { polyfillTimingSafeEqual, testSite } from './testWorker'
+import { SITE_ORIGIN, polyfillTimingSafeEqual, testSite } from './testWorker'
 
 type Site = ReturnType<typeof testSite>
 
@@ -196,5 +196,73 @@ describe('Neighbor tools', () => {
     const result = await callTool('add_neighbor', { url: 'not a url at all' })
     expect(result.isError).toBe(true)
     expect(result.text).toContain('Audetic site')
+  })
+})
+
+describe('suggest_neighbors', () => {
+  const manifest = (
+    origin: string,
+    name: string,
+    neighbors: ReadonlyArray<string>,
+  ) => ({
+    v: 1,
+    name,
+    tagline: '',
+    url: origin,
+    catalog: `${origin}/api/catalog`,
+    feed: `${origin}/feed.xml`,
+    neighbors: neighbors.map(neighbor => ({
+      origin: neighbor,
+      name: neighbor.replace('https://', '').split('.')[0],
+    })),
+    evolution: false,
+    software: { name: 'audetic-takes', version: '0.5.0' },
+  })
+
+  beforeEach(() => {
+    const sites: Record<string, unknown> = {
+      'https://mara.band': manifest('https://mara.band', 'Mara', [
+        SITE_ORIGIN,
+        'https://kelp.example',
+        'https://gulls.example',
+      ]),
+      'https://lowtide.example': manifest(
+        'https://lowtide.example',
+        'Low Tide',
+        ['https://gulls.example', 'https://mara.band'],
+      ),
+    }
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      const { origin } = new URL(input instanceof Request ? input.url : input)
+      const answer = sites[origin]
+      if (answer === undefined) {
+        throw new TypeError('fetch failed')
+      }
+      return new Response(JSON.stringify(answer))
+    })
+  })
+
+  it('suggests who the neighbors list, but never this site or a neighbor', async () => {
+    await callTool('add_neighbor', { url: 'mara.band' })
+    await callTool('add_neighbor', { url: 'lowtide.example' })
+    const suggested = await callTool('suggest_neighbors', {})
+    expect(suggested.value).toEqual({
+      suggestions: [
+        {
+          origin: 'https://gulls.example',
+          name: 'gulls',
+          viaNames: ['Mara', 'Low Tide'],
+        },
+        { origin: 'https://kelp.example', name: 'kelp', viaNames: ['Mara'] },
+      ],
+      unreachable: [],
+    })
+  })
+
+  it('suggests nothing without neighbors', async () => {
+    expect((await callTool('suggest_neighbors', {})).value).toEqual({
+      suggestions: [],
+      unreachable: [],
+    })
   })
 })

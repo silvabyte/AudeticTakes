@@ -8,6 +8,7 @@ import { modifyFields } from 'foldkit/struct'
 import { describeFailure, uploadProfilePhoto, withApi } from '../api'
 import { appVersion, changelogUrl } from '../appVersion'
 import { linkIconView } from '../linkIcons'
+import { exploreFrom } from '../neighborSuggestions'
 import { resizePhoto } from '../photoResize'
 import { streamRouter } from '../route'
 import {
@@ -34,6 +35,7 @@ import {
   linkPlatformName,
   normalizeLinkUrl,
 } from '../shared/links'
+import { NeighborSuggestion } from '../shared/neighborSuggestions'
 import { asyncView, formatDate, formatDateTime } from '../ui'
 import * as AgentAccess from './agentAccess'
 
@@ -52,6 +54,17 @@ export const NeighborWork = defineTaggedUnion({
   Failed: { reason: Schema.String },
 })
 export type NeighborWork = typeof NeighborWork.Type
+
+// Sites the artist's neighbors list, found on request (../neighborSuggestions.ts).
+export const NeighborExploration = defineTaggedUnion({
+  NotStarted: {},
+  Exploring: {},
+  Explored: {
+    suggestions: Schema.Array(NeighborSuggestion),
+    unreachableCount: Schema.Number,
+  },
+})
+export type NeighborExploration = typeof NeighborExploration.Type
 
 export const Direction = Schema.Literals(['Up', 'Down'])
 export type Direction = typeof Direction.Type
@@ -126,6 +139,7 @@ export const Model = Schema.Struct({
   neighbors: NeighborsData.schema,
   neighborDraft: Schema.String,
   neighborWork: NeighborWork,
+  neighborExploration: NeighborExploration,
   publicLink: LinkShare,
   agentAccess: AgentAccess.Model,
 })
@@ -171,6 +185,12 @@ export const Message = defineMessageUnion({
   ClickedCheckNeighbors: {},
   SucceededUpdateNeighbors: { neighbors: Schema.Array(Neighbor) },
   FailedNeighborWork: { reason: Schema.String },
+  ClickedExploreNeighbors: {},
+  CompletedExploreNeighbors: {
+    suggestions: Schema.Array(NeighborSuggestion),
+    unreachableCount: Schema.Number,
+  },
+  ClickedAddSuggestedNeighbor: { origin: Schema.String },
   ClickedSharePublicPage: {},
   CompletedSharePublicPage: { outcome: ShareLinkOutcome },
   FailedSharePublicPage: { reason: Schema.String },
@@ -327,6 +347,17 @@ export const AddNeighbor = Command.define('AddNeighbor', {
     ),
 })
 
+// NOTE: Reads this site's address in execute: it is where the app is open,
+// not something the Model holds.
+export const ExploreNeighbors = Command.define('ExploreNeighbors', {
+  messages: [Message.CompletedExploreNeighbors],
+  execute: Effect.suspend(() => exploreFrom(globalThis.location.origin)).pipe(
+    Effect.map(({ suggestions, unreachableCount }) =>
+      Message.CompletedExploreNeighbors({ suggestions, unreachableCount }),
+    ),
+  ),
+})
+
 export const RemoveNeighbor = Command.define('RemoveNeighbor', {
   args: { origin: Schema.String },
   messages: [Message.SucceededUpdateNeighbors, Message.FailedNeighborWork],
@@ -395,6 +426,7 @@ export const init = (): Update.Return<Model, Message> => {
       neighbors: NeighborsData.Loading(),
       neighborDraft: '',
       neighborWork: NeighborWork.Idle(),
+      neighborExploration: NeighborExploration.NotStarted(),
       publicLink: LinkShare.Idle(),
       agentAccess: agentAccessInit.model,
     },
@@ -821,6 +853,30 @@ export const update = (model: Model, message: Message) =>
         neighborWork: () => NeighborWork.Failed({ reason }),
       }),
     }),
+    ClickedExploreNeighbors: () =>
+      model.neighborExploration._tag === 'Exploring'
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              neighborExploration: () => NeighborExploration.Exploring(),
+            }),
+            commands: [ExploreNeighbors()],
+          },
+    CompletedExploreNeighbors: ({ suggestions, unreachableCount }) => ({
+      model: modifyFields(model, {
+        neighborExploration: () =>
+          NeighborExploration.Explored({ suggestions, unreachableCount }),
+      }),
+    }),
+    ClickedAddSuggestedNeighbor: ({ origin }) =>
+      isNeighborWorkBusy(model.neighborWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              neighborWork: () => NeighborWork.Adding(),
+            }),
+            commands: [AddNeighbor({ url: origin })],
+          },
     ClickedSharePublicPage: () =>
       model.publicLink._tag === 'Sharing'
         ? { model }
@@ -1350,6 +1406,149 @@ const neighborStatusView = (
   })
 }
 
+const suggestionRowView = (
+  suggestion: NeighborSuggestion,
+  isBusy: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.keyed('li')(
+    suggestion.origin,
+    [h.Class('flex items-center gap-2 py-2')],
+    [
+      h.a(
+        [
+          h.Href(suggestion.origin),
+          h.Target('_blank'),
+          h.Rel('noopener'),
+          h.AriaLabel(`${suggestion.name} (${hostOf(suggestion.origin)})`),
+          h.Class('group flex min-w-0 flex-1 flex-col'),
+        ],
+        [
+          h.span(
+            [h.Class('truncate font-medium group-hover:text-signal')],
+            [suggestion.name],
+          ),
+          h.span(
+            [h.Class('truncate font-mono text-[10px] text-ink-faint')],
+            [
+              `${hostOf(suggestion.origin)} · via ${Array.join(suggestion.viaNames, ', ')}`,
+            ],
+          ),
+        ],
+      ),
+      h.button(
+        [
+          h.Type('button'),
+          h.Class('key shrink-0 text-sm'),
+          h.AriaLabel(`Add ${suggestion.name} as a neighbor`),
+          h.Disabled(isBusy),
+          h.OnClick(
+            Message.ClickedAddSuggestedNeighbor({ origin: suggestion.origin }),
+          ),
+        ],
+        ['+ Add'],
+      ),
+    ],
+  )
+
+// NOTE: Suggestions are filtered against the current list, so one the
+// artist just added drops out without exploring again.
+const neighborSuggestionsView = (
+  model: Model,
+  neighbors: ReadonlyArray<Neighbor>,
+  isBusy: boolean,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const isExploring = model.neighborExploration._tag === 'Exploring'
+  return h.section(
+    [
+      h.Class('flex flex-col gap-2 border-t border-alu-dark pt-3'),
+      h.AriaLabelledBy('suggestions-label'),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-3')],
+        [
+          h.h3(
+            [h.Class('label'), h.Id('suggestions-label')],
+            ['Their neighbors'],
+          ),
+          h.button(
+            [
+              h.Type('button'),
+              h.Class('label hover:text-signal disabled:opacity-40'),
+              h.Disabled(isExploring),
+              h.Title('See who your neighbors list'),
+              h.OnClick(Message.ClickedExploreNeighbors()),
+            ],
+            [
+              NeighborExploration.match(model.neighborExploration, {
+                NotStarted: () => '→ Explore',
+                Exploring: () => 'Exploring…',
+                Explored: () => '↻ Explore again',
+              }),
+            ],
+          ),
+        ],
+      ),
+      NeighborExploration.match(model.neighborExploration, {
+        NotStarted: () =>
+          h.p(
+            [h.Class('text-sm text-ink-soft')],
+            ['Find artists your neighbors list, to add them here too.'],
+          ),
+        Exploring: () =>
+          h.p(
+            [h.Class('label'), h.AriaLive('polite')],
+            ['Reading your neighbors’ pages…'],
+          ),
+        Explored: ({ suggestions, unreachableCount }) => {
+          const fresh = Array.filter(
+            suggestions,
+            suggestion =>
+              !Array.some(
+                neighbors,
+                neighbor => neighbor.origin === suggestion.origin,
+              ),
+          )
+          const unreachableNote =
+            unreachableCount === 0
+              ? ''
+              : ` ${unreachableCount === 1 ? 'One neighbor' : `${unreachableCount} neighbors`} didn’t answer.`
+          return Array.match(fresh, {
+            onEmpty: () =>
+              h.p(
+                [h.Class('text-sm text-ink-soft'), h.AriaLive('polite')],
+                [`Your neighbors don’t list anyone new yet.${unreachableNote}`],
+              ),
+            onNonEmpty: list =>
+              h.div(
+                [h.Class('flex flex-col gap-1')],
+                [
+                  h.ol(
+                    [
+                      h.Class('divide-y divide-alu-dark'),
+                      h.AriaLabel('Suggested neighbors'),
+                    ],
+                    Array.map(list, suggestion =>
+                      suggestionRowView(suggestion, isBusy, h),
+                    ),
+                  ),
+                  unreachableNote === ''
+                    ? h.empty
+                    : h.p(
+                        [h.Class('text-xs text-ink-faint')],
+                        [unreachableNote.trim()],
+                      ),
+                ],
+              ),
+          })
+        },
+      }),
+    ],
+  )
+}
+
 const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const isBusy = isNeighborWorkBusy(model.neighborWork)
   const neighbors = Option.getOrElse(
@@ -1426,6 +1625,9 @@ const neighborsView = (model: Model, h: HtmlBuilder<Message>): Html => {
           }),
         h,
       ),
+      Array.isReadonlyArrayEmpty(neighbors)
+        ? h.empty
+        : neighborSuggestionsView(model, neighbors, isBusy, h),
     ],
   )
 }
