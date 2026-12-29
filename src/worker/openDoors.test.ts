@@ -355,6 +355,16 @@ describe('the feed', () => {
     expect(xml).not.toContain('Undertow')
     expect(xml).not.toContain('Kelp Forest')
   })
+
+  it('stays valid XML when a title holds characters XML forbids', async () => {
+    await exec(
+      `UPDATE songs SET title = ? WHERE id = ?`,
+      'Harbor\u0000\u000b Lights\uffff 🌊',
+      released,
+    )
+    const xml = await (await fetchPath('/feed.xml')).text()
+    expect(xml).toContain('<title>Harbor Lights 🌊</title>')
+  })
 })
 
 describe('release dates', () => {

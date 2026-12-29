@@ -128,7 +128,7 @@ The stack is CAFE: **C**loudflare, **A**lchemy, **F**oldkit, **E**ffect.
 - The artist account lives in deploy secrets, not the database. Fan passwords are hashed with PBKDF2-SHA256.
 - Sessions are random tokens. Only their SHA-256 is stored. The cookie is HttpOnly, Secure and SameSite=Lax.
 - Cross-site writes are refused.
-- Public audio requests are served only for the primary take of a released song. Only those, the public catalog, the feed and `/.well-known/audetic.json` may be read by other sites (CORS, never with credentials).
+- Public audio requests are served only for a released song's primary take and the takes shared in its Evolution. Only those, the public catalog, the feed and `/.well-known/audetic.json` may be read by other sites (CORS, never with credentials).
 
 ## Develop
 

@@ -183,8 +183,14 @@ export const feedItems = (
   )
 }
 
+// NOTE: XML 1.0 forbids most control characters and lone surrogates, even
+// escaped: one pasted into a song title would make the whole feed unreadable.
+const FORBIDDEN_IN_XML =
+  /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu
+
 const escapeXml = (value: string): string =>
   value
+    .replace(FORBIDDEN_IN_XML, '')
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
