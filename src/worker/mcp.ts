@@ -547,7 +547,7 @@ const DeleteTake = artistTool(
   'delete_take',
   {
     description:
-      'Permanently delete a take and its audio. If it was the primary take, the newest remaining take becomes primary. Returns the updated song.',
+      'Permanently delete a take and its audio. If it was the primary take, the newest remaining take becomes primary. For a Released song, only a take shared in its Evolution can become primary: with none shared, the song goes back to Shadow (a Teaser). Returns the updated song.',
     parameters: Schema.Struct({ takeId: takeIdField }),
     success: DeletedTake,
   },

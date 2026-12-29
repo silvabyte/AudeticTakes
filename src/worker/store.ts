@@ -25,6 +25,7 @@ import {
   TakeId,
   TakeSource,
 } from '../shared/domain'
+import { songAfterTakeDeleted } from '../shared/visibility'
 import { Env } from './env'
 
 // ROWS
@@ -528,15 +529,22 @@ const make = Effect.gen(function* () {
         return false
       }
       const { song, audioKey } = maybeStored.value
+      // The song moves off the take before the take goes, so a released song
+      // never points at a deleted or private primary.
+      const next = songAfterTakeDeleted(
+        song,
+        yield* takesForSong(song.id),
+        takeId,
+      )
+      const now = yield* Clock.currentTimeMillis
+      yield* sql`
+        UPDATE songs SET
+          status = ${next.status},
+          primary_take_id = ${Option.getOrNull(next.maybePrimaryTakeId)},
+          updated_at = ${now}
+        WHERE id = ${song.id}
+      `.pipe(orDie)
       yield* sql`DELETE FROM takes WHERE id = ${takeId}`.pipe(orDie)
-      if (Option.contains(song.maybePrimaryTakeId, takeId)) {
-        yield* sql`
-          UPDATE songs SET primary_take_id = (
-            SELECT id FROM takes WHERE song_id = ${song.id} ORDER BY number DESC LIMIT 1
-          ) WHERE id = ${song.id}
-        `.pipe(orDie)
-      }
-      yield* touchSong(song.id)
       yield* Effect.promise(() => env.AUDIO.delete(audioKey))
       return true
     })

@@ -338,3 +338,47 @@ describe('song page Evolution', () => {
     )
   })
 })
+
+// DELETING A TAKE
+
+describe('deleting the primary take', () => {
+  const onTakes = (
+    status: SongDetail['song']['status'],
+    takes: SongDetail['takes'],
+  ) =>
+    update(
+      init(songId).model,
+      Message.SucceededLoadSong({
+        detail: { ...detail, song: { ...detail.song, status }, takes },
+      }),
+    ).model
+
+  const confirmDeleting = (model: ReturnType<typeof onTakes>, prompt: string) =>
+    scene(
+      { update, view: songView },
+      given(model),
+      click(role('button', { name: 'Delete TK 03' })),
+      expect(text(prompt)).toExist(),
+    )
+
+  test('of a released song names the shared take that replaces it', () => {
+    confirmDeleting(
+      onTakes('Released', [sharedFirstTake, detail.takes[0]!]),
+      'Delete TK 03? The audio is removed for good. TK 01 becomes primary.',
+    )
+  })
+
+  test('of a released song with nothing shared makes it a Teaser', () => {
+    confirmDeleting(
+      onTakes('Released', [firstTake, detail.takes[0]!]),
+      'Delete TK 03? The audio is removed for good. The song goes back to a Teaser.',
+    )
+  })
+
+  test('of a private song promotes the newest take', () => {
+    confirmDeleting(
+      onTakes('Private', [firstTake, detail.takes[0]!]),
+      'Delete TK 03? The audio is removed for good. TK 01 becomes primary.',
+    )
+  })
+})

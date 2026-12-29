@@ -63,3 +63,38 @@ export const evolutionPreview = (
   takes: ReadonlyArray<Take>,
 ): ReadonlyArray<EvolutionTake> =>
   evolutionOf({ ...song, status: 'Released' }, takes)
+
+// What a song becomes once one of its takes is deleted. Deleting the primary
+// take of a Released song must never make a private take public: the newest
+// shared take becomes primary, and with none shared the song drops to a
+// Teaser (Shadow), with its newest remaining take as a still-private primary.
+// Any other song just gets its newest remaining take as primary.
+export interface SongAfterDelete {
+  readonly status: Song['status']
+  readonly maybePrimaryTakeId: Option.Option<Take['id']>
+}
+
+export const songAfterTakeDeleted = (
+  song: Song,
+  takes: ReadonlyArray<Take>,
+  deletedTakeId: Take['id'],
+): SongAfterDelete => {
+  if (!Option.contains(song.maybePrimaryTakeId, deletedTakeId)) {
+    return { status: song.status, maybePrimaryTakeId: song.maybePrimaryTakeId }
+  }
+  const remaining = Array.sort(
+    Array.filter(takes, take => take.id !== deletedTakeId),
+    Order.flip(byNumber),
+  )
+  const newestId = (candidates: ReadonlyArray<Take>) =>
+    Option.map(Array.head(candidates), take => take.id)
+  if (song.status !== 'Released') {
+    return { status: song.status, maybePrimaryTakeId: newestId(remaining) }
+  }
+  const maybeShared = newestId(
+    Array.filter(remaining, take => Option.isSome(take.maybeSharedAt)),
+  )
+  return Option.isSome(maybeShared)
+    ? { status: 'Released', maybePrimaryTakeId: maybeShared }
+    : { status: 'Shadow', maybePrimaryTakeId: newestId(remaining) }
+}

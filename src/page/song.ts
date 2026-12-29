@@ -38,7 +38,7 @@ import {
   formatTakeNumber,
   releaseStatuses,
 } from '../shared/domain'
-import { evolutionPreview } from '../shared/visibility'
+import { evolutionPreview, songAfterTakeDeleted } from '../shared/visibility'
 import {
   canShareFile,
   prepareTakeFile,
@@ -1506,9 +1506,35 @@ const fileTypeLabel = (file: File): string =>
     () => 'Audio',
   ).toUpperCase()
 
+// What deleting a take does to the song, when that is more than losing the
+// audio: see songAfterTakeDeleted.
+const deleteConsequence = (
+  song: Song,
+  takes: ReadonlyArray<Take>,
+  take: Take,
+): string => {
+  const next = songAfterTakeDeleted(song, takes, take.id)
+  if (song.status === 'Released' && next.status !== 'Released') {
+    return ' The song goes back to a Teaser.'
+  }
+  return Option.match(
+    Option.flatMap(next.maybePrimaryTakeId, primaryTakeId =>
+      Array.findFirst(takes, other => other.id === primaryTakeId),
+    ),
+    {
+      onNone: () => '',
+      onSome: primary =>
+        Option.contains(song.maybePrimaryTakeId, primary.id)
+          ? ''
+          : ` ${formatTakeNumber(primary.number)} becomes primary.`,
+    },
+  )
+}
+
 const takeView = (
   model: Model,
   song: Song,
+  takes: ReadonlyArray<Take>,
   take: Take,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -1653,7 +1679,10 @@ const takeView = (
         ? takeDownloadView(model.takeDownload, takeName, h)
         : h.empty,
       isPendingDelete
-        ? confirmView(`Delete ${takeName}? The audio is removed for good.`, h)
+        ? confirmView(
+            `Delete ${takeName}? The audio is removed for good.${deleteConsequence(song, takes, take)}`,
+            h,
+          )
         : h.empty,
     ],
   )
@@ -1692,7 +1721,9 @@ const takesView = (
             [
               h.ol(
                 [h.Class('divide-y divide-alu-dark')],
-                Array.map(takes, take => takeView(model, detail.song, take, h)),
+                Array.map(takes, take =>
+                  takeView(model, detail.song, takes, take, h),
+                ),
               ),
             ],
           ),

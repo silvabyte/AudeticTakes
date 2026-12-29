@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Released songs now play from a fan's browser cache for up to a day, which saves your Cloudflare free-plan requests. If you make a song private again, it stops playing for new listeners right away.
+- If you delete a released song's main take, the newest take you shared in its Evolution takes its place. If you haven't shared one, the song goes back to a Teaser, so a take you kept private never starts playing for fans. Before, the newest take always took over.
 
 ### Fixed
 

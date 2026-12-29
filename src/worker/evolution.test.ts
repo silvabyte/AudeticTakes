@@ -389,3 +389,88 @@ describe('the migration', () => {
     ])
   })
 })
+
+describe('deleting a released song’s primary take', () => {
+  const songAfter = async (status: Status) => {
+    const { song } = await site.run(Studio.songDetail(songIds[status]))
+    return {
+      status: song.status,
+      primary: Option.getOrNull(song.maybePrimaryTakeId),
+    }
+  }
+
+  const deletePrimary = (status: Status) =>
+    site.run(Studio.deleteTake(takeIdOf(status, 'primary')))
+
+  it('promotes the newest shared take', async () => {
+    await deletePrimary('Released')
+    expect(await songAfter('Released')).toEqual({
+      status: 'Released',
+      primary: takeIdOf('Released', 'shared'),
+    })
+    const response = await fetchAudio(takeIdOf('Released', 'shared'), 'visitor')
+    expect(response.status).toBe(200)
+    const unshared = await fetchAudio(
+      takeIdOf('Released', 'unshared'),
+      'visitor',
+    )
+    expect(unshared.status).toBe(404)
+  })
+
+  it('picks the newest of several shared takes', async () => {
+    await site.run(Studio.shareTake(takeIdOf('Released', 'unshared'), true))
+    await deletePrimary('Released')
+    expect((await songAfter('Released')).primary).toBe(
+      takeIdOf('Released', 'unshared'),
+    )
+  })
+
+  it('drops the song to a Teaser when no take is shared', async () => {
+    await site.run(Studio.shareTake(takeIdOf('Released', 'shared'), false))
+    await deletePrimary('Released')
+    expect(await songAfter('Released')).toEqual({
+      status: 'Shadow',
+      primary: takeIdOf('Released', 'unshared'),
+    })
+    for (const role of ['shared', 'unshared'] as const) {
+      const response = await fetchAudio(takeIdOf('Released', role), 'visitor')
+      expect(response.status).toBe(404)
+    }
+    const listen = await site.fetchPath(`/listen/${songIds.Released}/audio`)
+    expect(listen.status).toBe(404)
+    const catalog = decodeCatalog(
+      await (await site.fetchPath('/api/catalog')).json(),
+    )
+    expect(
+      catalog.singles.find(track => track.songId === songIds.Released)?._tag,
+    ).toBe('ComingSoon')
+  })
+
+  it('drops the song to a Teaser when it was the last take', async () => {
+    await site.run(Studio.deleteTake(takeIdOf('Released', 'shared')))
+    await site.run(Studio.deleteTake(takeIdOf('Released', 'unshared')))
+    await deletePrimary('Released')
+    expect(await songAfter('Released')).toEqual({
+      status: 'Shadow',
+      primary: null,
+    })
+  })
+
+  it('leaves the song alone when the take was not primary', async () => {
+    await site.run(Studio.deleteTake(takeIdOf('Released', 'unshared')))
+    expect(await songAfter('Released')).toEqual({
+      status: 'Released',
+      primary: takeIdOf('Released', 'primary'),
+    })
+  })
+
+  it('still promotes the newest take of a song that is not Released', async () => {
+    for (const status of ['Private', 'Shadow'] as const) {
+      await deletePrimary(status)
+      expect(await songAfter(status)).toEqual({
+        status,
+        primary: takeIdOf(status, 'unshared'),
+      })
+    }
+  })
+})
