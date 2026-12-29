@@ -989,9 +989,14 @@ const catalogView = (
               ),
             ],
             [
-              h.span([h.Class('text-lcd-dim')], ['Now streaming']),
+              // NOTE: The actions never wrap; on a narrow phone the label
+              // gives way to them.
+              h.span(
+                [h.Class('min-w-0 truncate text-lcd-dim')],
+                ['Now streaming'],
+              ),
               h.div(
-                [h.Class('flex items-center gap-4')],
+                [h.Class('flex shrink-0 items-center gap-4 whitespace-nowrap')],
                 [
                   collectView(catalog, model.maybeLinkedSongId, h),
                   fanCallView(viewer, h),
