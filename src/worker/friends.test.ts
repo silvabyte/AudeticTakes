@@ -22,7 +22,12 @@ import {
 
 import { Friend, MAX_FRIENDS } from '../shared/domain'
 import * as Studio from './studio'
-import { SITE_ORIGIN, polyfillTimingSafeEqual, testSite } from './testWorker'
+import {
+  SITE_ORIGIN,
+  fakeD1,
+  polyfillTimingSafeEqual,
+  testSite,
+} from './testWorker'
 
 type Site = ReturnType<typeof testSite>
 
@@ -393,6 +398,34 @@ describe('checking friends', () => {
         listsBack: false,
       },
     ])
+  })
+
+  it('refreshes a full list within the 50 D1 queries a free plan request gets', async () => {
+    let queries = 0
+    site = testSite({ DB: fakeD1({}, () => queries++) })
+    artistCookie = await site.signInAsArtist()
+    const full = Array.from(
+      { length: MAX_FRIENDS },
+      (_, index) => `https://friend-${index}.example`,
+    )
+    for (const origin of full) {
+      remote[origin] = manifestOf(origin, 'Before')
+      expect((await add(origin)).status).toBe(200)
+    }
+    for (const origin of full) {
+      remote[origin] = manifestOf(origin, `After ${origin}`, [SITE_ORIGIN])
+    }
+
+    queries = 0
+    const response = await api('/friends/check', 'POST')
+    expect(queries).toBeLessThanOrEqual(50)
+    expect(await response.json()).toMatchObject(
+      full.map(origin => ({
+        origin,
+        name: `After ${origin}`,
+        listsBack: true,
+      })),
+    )
   })
 
   it('reads a manifest of any size only up to a limit', async () => {

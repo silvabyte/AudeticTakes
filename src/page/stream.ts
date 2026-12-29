@@ -753,7 +753,8 @@ const collectView = (
   })
 
 // NOTE: The artist's webring: other Audetic sites they link to. They open in
-// a new tab so whatever is playing keeps playing.
+// a new tab so whatever is playing keeps playing. The address sits under the
+// name, since a workers.dev one can be as wide as a phone.
 const friendHost = (origin: string): string =>
   URL.canParse(origin) ? new URL(origin).host : origin
 
@@ -789,21 +790,17 @@ const friendsView = (
                       h.AriaLabel(
                         `${friend.name} (${friendHost(friend.origin)})`,
                       ),
-                      h.Class('group flex items-center gap-3 py-2'),
+                      h.Class('group flex min-w-0 flex-col py-2'),
                     ],
                     [
                       h.span(
-                        [
-                          h.Class(
-                            'min-w-0 flex-1 truncate group-hover:text-signal',
-                          ),
-                        ],
+                        [h.Class('truncate group-hover:text-signal')],
                         [friend.name],
                       ),
                       h.span(
                         [
                           h.Class(
-                            'shrink-0 truncate font-mono text-[10px] text-ink-faint',
+                            'truncate font-mono text-[10px] text-ink-faint',
                           ),
                         ],
                         [`${friendHost(friend.origin)} ↗`],

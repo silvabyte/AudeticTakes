@@ -16,9 +16,11 @@ import { Store } from './store'
 // FAKE D1
 
 // `beforeMigration` runs just before the migration file it names, so a test
-// can store rows the way an older release did.
+// can store rows the way an older release did. `onQuery` runs for every query
+// the Worker makes.
 export const fakeD1 = (
   beforeMigration: Readonly<Record<string, (db: DatabaseSync) => void>> = {},
+  onQuery: () => void = () => {},
 ): D1Database => {
   const db = new DatabaseSync(':memory:')
   for (const file of [...readdirSync('migrations')].sort()) {
@@ -27,6 +29,7 @@ export const fakeD1 = (
   }
   const statement = (sql: string, params: ReadonlyArray<unknown>) => {
     const run = (asArrays: boolean) => {
+      onQuery()
       const prepared = db.prepare(sql)
       prepared.setReturnArrays(asArrays)
       return prepared.all(...params)

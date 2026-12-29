@@ -92,6 +92,34 @@ describe('exploring friends from the browser', () => {
     )
   })
 
+  it('walks the friends listed now, not the list the browser cached', async () => {
+    // NOTE: Manifests are cacheable for an hour, so a plain fetch answers
+    // with the first copy, as a browser's HTTP cache does.
+    const network = globalThis.fetch
+    const httpCache = new Map<string, string>()
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const cached = httpCache.get(url)
+      if (cached !== undefined && (init?.cache ?? 'default') === 'default') {
+        return new Response(cached)
+      }
+      const body = await (await network(url, init)).text()
+      httpCache.set(url, body)
+      return new Response(body)
+    })
+    sites = {
+      [SELF]: manifestOf(SELF, 'The Wrens', []),
+      'https://mara.band': manifestOf('https://mara.band', 'Mara', [
+        'https://kelp.example',
+      ]),
+    }
+    expect((await explore()).suggestions).toEqual([])
+
+    sites[SELF] = manifestOf(SELF, 'The Wrens', ['https://mara.band'])
+    expect((await explore()).suggestions).toMatchObject([
+      { origin: 'https://kelp.example', viaNames: ['Mara'] },
+    ])
+  })
+
   it('counts friends that are down or not Audetic, and goes on', async () => {
     sites = {
       [SELF]: manifestOf(SELF, 'The Wrens', [

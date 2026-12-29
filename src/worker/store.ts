@@ -250,6 +250,10 @@ export interface NewAgentKey {
   readonly tokenHash: string
 }
 
+export interface FriendRecheck extends FriendCheck {
+  readonly origin: string
+}
+
 export interface FriendCheck {
   readonly name: string
   readonly verifiedAt: number
@@ -819,13 +823,16 @@ const make = Effect.gen(function* () {
       return Option.map(Array.head(rows), toFriend)
     })
 
-  const recordFriendCheck = (origin: string, check: FriendCheck) =>
+  // One statement for every friend: D1 allows 50 queries per request on
+  // Cloudflare's free plan, which a full list would pass one by one.
+  const recordFriendChecks = (checks: ReadonlyArray<FriendRecheck>) =>
     sql`
       UPDATE friends SET
-        name = ${check.name},
-        verified_at = ${check.verifiedAt},
-        lists_back = ${check.listsBack ? 1 : 0}
-      WHERE origin = ${origin}
+        name = json_extract(checked.value, '$.name'),
+        verified_at = json_extract(checked.value, '$.verifiedAt'),
+        lists_back = json_extract(checked.value, '$.listsBack')
+      FROM json_each(${JSON.stringify(checks)}) AS checked
+      WHERE friends.origin = json_extract(checked.value, '$.origin')
     `.pipe(orDie, Effect.asVoid)
 
   const removeFriend = (origin: string) =>
@@ -910,7 +917,7 @@ const make = Effect.gen(function* () {
     touchAgentKey,
     listFriends,
     addFriend,
-    recordFriendCheck,
+    recordFriendChecks,
     removeFriend,
     arrangeFriends,
     settingOrInit,

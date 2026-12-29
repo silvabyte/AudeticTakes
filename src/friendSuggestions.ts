@@ -24,8 +24,12 @@ const MANIFEST_TIMEOUT = Duration.seconds(8)
 export const readManifestInBrowser = (origin: string) =>
   Effect.tryPromise({
     try: async signal => {
+      // NOTE: Browsers may keep a manifest for an hour, this site's own
+      // included. Without `no-cache`, exploring after adding or removing a
+      // friend would walk the old list.
       const response = await fetch(manifestUrl(origin), {
         signal,
+        cache: 'no-cache',
         headers: { accept: 'application/json' },
       })
       if (!response.ok) {

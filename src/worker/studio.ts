@@ -1016,22 +1016,22 @@ export const checkFriends = (ownOrigins: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
     const friends = yield* store.listFriends
-    yield* Effect.forEach(
+    const checks = yield* Effect.forEach(
       friends,
       friend =>
         readManifest(friend.origin, privateHostsAllowed(ownOrigins)).pipe(
-          Effect.flatMap(read =>
-            Effect.flatMap(Clock.currentTimeMillis, now =>
-              store.recordFriendCheck(friend.origin, {
-                name: siteName(read.manifest.name, friend.name),
-                verifiedAt: now,
-                listsBack: listsAny(read.manifest, ownOrigins),
-              }),
-            ),
+          Effect.flatMap(({ manifest }) =>
+            Effect.map(Clock.currentTimeMillis, now => ({
+              origin: friend.origin,
+              name: siteName(manifest.name, friend.name),
+              verifiedAt: now,
+              listsBack: listsAny(manifest, ownOrigins),
+            })),
           ),
-          Effect.catchTag('FriendUnreadable', () => Effect.void),
+          Effect.option,
         ),
-      { concurrency: 4, discard: true },
+      { concurrency: 4 },
     )
+    yield* store.recordFriendChecks(Array.getSomes(checks))
     return yield* store.listFriends
   })
