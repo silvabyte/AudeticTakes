@@ -225,6 +225,8 @@ describe('suggest_friends', () => {
         SITE_ORIGIN,
         'https://kelp.example',
         'https://gulls.example',
+        'http://192.168.1.20',
+        'http://localhost:8787',
       ]),
       'https://lowtide.example': manifest(
         'https://lowtide.example',
@@ -242,7 +244,7 @@ describe('suggest_friends', () => {
     })
   })
 
-  it('suggests who the friends list, but never this site or a friend', async () => {
+  it('suggests who the friends list, but never this site, a friend or a private address', async () => {
     await callTool('add_friend', { url: 'mara.band' })
     await callTool('add_friend', { url: 'lowtide.example' })
     const suggested = await callTool('suggest_friends', {})

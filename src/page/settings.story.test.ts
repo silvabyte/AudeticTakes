@@ -14,8 +14,8 @@ import { describe, expect, test } from 'vitest'
 
 import { LinkShare } from '../shareLink'
 import {
-  MAX_COUNT_IN_SECONDS,
   type Friend,
+  MAX_COUNT_IN_SECONDS,
   type Profile,
 } from '../shared/domain'
 import {
@@ -23,9 +23,9 @@ import {
   ArrangeFriends,
   CheckFriends,
   ExploreFriends,
-  Message,
   FriendExploration,
   FriendWork,
+  Message,
   OutMessage,
   PhotoChange,
   ProfileForm,

@@ -20,10 +20,10 @@ import {
 import { ProfileDraft, fansCsvPath } from '../shared/api'
 import {
   Fan,
+  Friend,
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
   MAX_FRIENDS,
-  Friend,
   Profile,
   RecorderSettings,
 } from '../shared/domain'

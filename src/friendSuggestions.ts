@@ -9,6 +9,7 @@ import {
   type Exploration,
   type ExploredSite,
   decodeManifest,
+  isPrivateNetworkUrl,
   manifestUrl,
   walkFriends,
 } from '@audetic/open-doors'
@@ -43,6 +44,12 @@ export const suggestFriends = (
 ): ReadonlyArray<FriendSuggestion> =>
   suggestionsFrom(exploration, {
     ringHops: 2,
+    // NOTE: Setup in local development runs on localhost, where friends on
+    // private addresses are allowed; a live site never suggests them.
+    privateHosts: Array.some(
+      Array.filter(exploration.sites, site => site.hops === 0),
+      site => isPrivateNetworkUrl(site.origin),
+    ),
     excluded: Array.flatMap(
       Array.filter(exploration.sites, site => site.hops === 0),
       (site: ExploredSite) => [

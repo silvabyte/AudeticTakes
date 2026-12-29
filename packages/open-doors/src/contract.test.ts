@@ -15,6 +15,7 @@ import {
   decodeManifest,
   evolutionOf,
   isAudeticTakes,
+  isPrivateNetworkUrl,
   listsFriend,
   manifestUrl,
   normalizeOrigin,
@@ -181,6 +182,53 @@ const site = (
   })),
   evolution: false,
   software: { name: 'audetic-takes', version: '0.5.0' },
+})
+
+describe('isPrivateNetworkUrl', () => {
+  it.each([
+    'http://localhost:1337',
+    'http://studio.localhost',
+    'http://127.0.0.1',
+    'http://127.1',
+    'http://2130706433',
+    'http://0.0.0.0',
+    'http://10.1.2.3',
+    'http://100.64.0.1',
+    'http://169.254.169.254',
+    'http://172.16.0.1',
+    'http://172.31.255.255',
+    'http://192.168.0.10',
+    'http://224.0.0.1',
+    'http://[::]',
+    'http://[::1]',
+    'http://[fd12:3456::1]',
+    'http://[fe80::1]',
+    'http://[::ffff:10.0.0.1]',
+    'http://[64:ff9b::7f00:1]',
+    'http://nas',
+    'http://printer.local',
+    'http://db.internal',
+    'http://router.lan',
+    'http://box.home.arpa',
+    'http://localhost.',
+    'not a url',
+  ])('is true for %s', url => {
+    expect(isPrivateNetworkUrl(url)).toBe(true)
+  })
+
+  it.each([
+    'https://mara.band',
+    'https://lowtide.workers.dev',
+    'https://8.8.8.8',
+    'https://172.32.0.1',
+    'https://192.169.0.1',
+    'https://100.128.0.1',
+    'https://[2606:4700::1111]',
+    'https://[::ffff:8.8.8.8]',
+    'https://localhost.band',
+  ])('is false for %s', url => {
+    expect(isPrivateNetworkUrl(url)).toBe(false)
+  })
 })
 
 describe('walkFriends', () => {

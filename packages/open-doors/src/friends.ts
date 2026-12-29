@@ -37,6 +37,102 @@ export const normalizeOrigin = (input: string): Option.Option<string> => {
     : Option.none()
 }
 
+// PRIVATE NETWORKS
+
+// Names that only mean something on one machine or one local network.
+const LOCAL_NAME_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.home.arpa',
+]
+
+const ipv4Bytes = (host: string): Option.Option<ReadonlyArray<number>> => {
+  const parts = host.split('.')
+  return parts.length === 4 && parts.every(part => /^\d{1,3}$/.test(part))
+    ? Option.some(parts.map(Number))
+    : Option.none()
+}
+
+const isPrivateIpv4 = ([a = 0, b = 0]: ReadonlyArray<number>): boolean =>
+  a === 0 || // "this network"
+  a === 10 ||
+  a === 127 || // loopback
+  (a === 100 && b >= 64 && b <= 127) || // carrier-grade NAT
+  (a === 169 && b === 254) || // link-local
+  (a === 172 && b >= 16 && b <= 31) ||
+  (a === 192 && b === 168) ||
+  (a === 198 && (b === 18 || b === 19)) || // benchmarking
+  a >= 224 // multicast and reserved
+
+// The eight 16-bit groups of an IPv6 address as URL serializes it (no
+// brackets, lowercase, at most one `::`, no dotted IPv4 tail).
+const ipv6Groups = (host: string): Option.Option<ReadonlyArray<number>> => {
+  const [head = '', tail, ...rest] = host.split('::')
+  if (rest.length > 0) {
+    return Option.none()
+  }
+  const groupsOf = (part: string) =>
+    part === '' ? [] : part.split(':').map(group => parseInt(group, 16))
+  const left = groupsOf(head)
+  const right = tail === undefined ? [] : groupsOf(tail)
+  const zeros = 8 - left.length - right.length
+  return zeros < 0 || (tail === undefined && zeros !== 0)
+    ? Option.none()
+    : Option.some([...left, ...globalThis.Array(zeros).fill(0), ...right])
+}
+
+const isPrivateIpv6 = (groups: ReadonlyArray<number>): boolean => {
+  const [first = 0] = groups
+  const embeddedIpv4 = [
+    (groups[6] ?? 0) >> 8,
+    (groups[6] ?? 0) & 0xff,
+    (groups[7] ?? 0) >> 8,
+    (groups[7] ?? 0) & 0xff,
+  ]
+  const firstSixZero = groups.slice(0, 6).every(group => group === 0)
+  const mapped =
+    groups.slice(0, 5).every(group => group === 0) && groups[5] === 0xffff
+  const nat64 =
+    first === 0x64 &&
+    groups[1] === 0xff9b &&
+    groups.slice(2, 6).every(group => group === 0)
+  return (
+    firstSixZero || // ::, ::1 and IPv4-compatible addresses
+    (first & 0xfe00) === 0xfc00 || // unique local
+    (first & 0xffc0) === 0xfe80 || // link-local
+    (first & 0xff00) === 0xff00 || // multicast
+    ((mapped || nat64) && isPrivateIpv4(embeddedIpv4))
+  )
+}
+
+// Whether `url` (an origin or any http(s) URL) points at this machine or a
+// private network: localhost, a loopback, private or link-local IP address,
+// a one-word intranet name, or a local-only name such as nas.local. Only the
+// address as written is checked; a public name can still resolve to a
+// private address. A URL that doesn't parse counts as private, so callers
+// that refuse private addresses refuse it too.
+export const isPrivateNetworkUrl = (url: string): boolean => {
+  if (!URL.canParse(url)) {
+    return true
+  }
+  const host = new URL(url).hostname.toLowerCase().replace(/\.$/, '')
+  if (host.startsWith('[')) {
+    return Option.match(ipv6Groups(host.slice(1, -1)), {
+      onNone: () => true,
+      onSome: isPrivateIpv6,
+    })
+  }
+  return Option.match(ipv4Bytes(host), {
+    onSome: isPrivateIpv4,
+    onNone: () =>
+      host === 'localhost' ||
+      !host.includes('.') ||
+      LOCAL_NAME_SUFFIXES.some(suffix => host.endsWith(suffix)),
+  })
+}
+
 export const MAX_SITE_NAME_LENGTH = 100
 
 // Control characters and the invisible marks that reorder text (bidi

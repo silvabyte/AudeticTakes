@@ -123,6 +123,25 @@ describe('exploring friends from the browser', () => {
     expect((await explore()).suggestions).toHaveLength(MAX_SUGGESTIONS)
   })
 
+  it('never suggests a private address on a live site, but does in local development', async () => {
+    const LOCAL = 'http://localhost:1337'
+    const listed = [
+      'https://kelp.example',
+      'http://192.168.1.20',
+      'http://localhost:8787',
+    ]
+    sites = {
+      [SELF]: manifestOf(SELF, 'The Wrens', ['https://mara.band']),
+      [LOCAL]: manifestOf(LOCAL, 'The Wrens', ['https://mara.band']),
+      'https://mara.band': manifestOf('https://mara.band', 'Mara', listed),
+    }
+    expect((await explore()).suggestions.map(({ origin }) => origin)).toEqual([
+      'https://kelp.example',
+    ])
+    const local = await Effect.runPromise(exploreFrom(LOCAL))
+    expect(local.suggestions.map(({ origin }) => origin)).toEqual(listed)
+  })
+
   it('suggests nothing when this site can’t be read', async () => {
     sites = {}
     expect(await explore()).toEqual({ suggestions: [], unreachableCount: 0 })

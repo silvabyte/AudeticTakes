@@ -30,13 +30,13 @@ import {
   Catalog,
   EvolutionTake,
   Fan,
+  Friend,
   LyricVersion,
   LyricVersionId,
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
-  MAX_LINER_NOTE_LENGTH,
   MAX_FRIENDS,
-  Friend,
+  MAX_LINER_NOTE_LENGTH,
   type Profile,
   RecorderSettings,
   ReleaseStatus,
@@ -484,7 +484,7 @@ const ListFriends = artistTool(
 const AddFriend = artistTool(
   'add_friend',
   {
-    description: `Add another Audetic site as a friend, at the end of the list. Pass its address (a bare host such as mara.band, its public page or a song link). The app reads that site’s Open Doors manifest to check it is an Audetic site and to learn its name. Up to ${MAX_FRIENDS} friends. Friends are shown publicly.`,
+    description: `Add another Audetic site as a friend, at the end of the list. Pass its address (a bare host such as mara.band, its public page or a song link). The app reads that site’s Open Doors manifest to check it is an Audetic site and to learn its name. Up to ${MAX_FRIENDS} friends. Friends are shown publicly. A live site refuses addresses on this machine or a private network (localhost, 192.168.x.x, nas.local); only a site in local development accepts them.`,
     parameters: Schema.Struct({
       url: Schema.String.annotate({
         description: 'The friend’s address, such as mara.band.',

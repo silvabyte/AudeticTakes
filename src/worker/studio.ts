@@ -20,6 +20,7 @@ import {
   type Manifest,
   collectSiteUrl,
   decodeManifest,
+  isPrivateNetworkUrl,
   listsFriend,
   manifestUrl,
   normalizeOrigin,
@@ -43,8 +44,8 @@ import {
   type Catalog,
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
-  MAX_LINER_NOTE_LENGTH,
   MAX_FRIENDS,
+  MAX_LINER_NOTE_LENGTH,
   PublicTrack,
   type PublicTrack as PublicTrackType,
   type RecorderSettings,
@@ -715,6 +716,10 @@ export const songLink = (songId: SongId, origin: string) =>
 // body, the body is read only up to MAX_MANIFEST_BYTES, and redirects are
 // followed by hand, at most MAX_MANIFEST_REDIRECTS of them, since each one is
 // a subrequest out of the Worker's per-request allowance.
+// A live site never reads, or lists, a site on this machine or a private
+// network (localhost, 192.168.x.x and the like), so a friend can't be used
+// to probe the network the Worker runs in. Only a site that itself runs on
+// such an address, as in local development, may: see privateHostsAllowed.
 
 const MANIFEST_TIMEOUT = Duration.seconds(8)
 const MAX_MANIFEST_BYTES = 64 * 1024
@@ -735,12 +740,18 @@ interface ReadManifest {
 
 const unreadable = (message: string) => new FriendUnreadable({ message })
 
+const privateHostRefusal = (origin: string) =>
+  unreadable(
+    `${origin} is on a private network or leads to one. Friends need a public web address.`,
+  )
+
 type FetchedManifest =
   | { readonly _tag: 'Body'; readonly url: string; readonly text: string }
   | { readonly _tag: 'Status'; readonly status: number }
   | { readonly _tag: 'TooLarge' }
   | { readonly _tag: 'TooManyRedirects' }
   | { readonly _tag: 'BadRedirect' }
+  | { readonly _tag: 'PrivateHost' }
 
 const discard = async (response: Response): Promise<void> => {
   await response.body?.cancel().catch(() => undefined)
@@ -749,8 +760,12 @@ const discard = async (response: Response): Promise<void> => {
 const fetchManifestText = async (
   url: string,
   redirectsLeft: number,
+  privateHosts: boolean,
   signal: AbortSignal,
 ): Promise<FetchedManifest> => {
+  if (!privateHosts && isPrivateNetworkUrl(url)) {
+    return { _tag: 'PrivateHost' }
+  }
   const response = await fetch(url, {
     headers: { accept: 'application/json' },
     redirect: 'manual',
@@ -767,7 +782,7 @@ const fetchManifestText = async (
     }
     const next = new URL(location, url)
     return next.protocol === 'https:' || next.protocol === 'http:'
-      ? fetchManifestText(next.href, redirectsLeft - 1, signal)
+      ? fetchManifestText(next.href, redirectsLeft - 1, privateHosts, signal)
       : { _tag: 'BadRedirect' }
   }
   if (!response.ok) {
@@ -786,11 +801,22 @@ const fetchManifestText = async (
     : { _tag: 'Body', url, text: new TextDecoder().decode(body.bytes) }
 }
 
-export const readManifest = (origin: string) =>
+// Whether this site may read and list friends on private addresses: only
+// when it is itself on one (local development), never on a live site.
+// `ownOrigins` are this site's addresses (see ./requestOrigin.ts).
+export const privateHostsAllowed = (ownOrigins: ReadonlyArray<string>) =>
+  Array.some(ownOrigins, isPrivateNetworkUrl)
+
+export const readManifest = (origin: string, privateHosts = false) =>
   Effect.gen(function* () {
     const fetched = yield* Effect.tryPromise({
       try: signal =>
-        fetchManifestText(manifestUrl(origin), MAX_MANIFEST_REDIRECTS, signal),
+        fetchManifestText(
+          manifestUrl(origin),
+          MAX_MANIFEST_REDIRECTS,
+          privateHosts,
+          signal,
+        ),
       catch: () => unreadable(`Couldn’t reach ${origin}.`),
     }).pipe(
       Effect.timeout(MANIFEST_TIMEOUT),
@@ -824,6 +850,7 @@ export const readManifest = (origin: string) =>
               `${origin} sends its address somewhere that isn’t a web page.`,
             ),
           ),
+        PrivateHost: () => Effect.fail(privateHostRefusal(origin)),
         Body: ({ text, url }) =>
           Effect.map(
             Effect.try({
@@ -874,12 +901,18 @@ export const addFriend = (url: string, ownOrigins: ReadonlyArray<string>) =>
     if (Option.isSome(refusal)) {
       return yield* refusal.value
     }
+    const privateHosts = privateHostsAllowed(ownOrigins)
+    if (!privateHosts && isPrivateNetworkUrl(maybeOrigin.value)) {
+      return yield* new Invalid({
+        message: privateHostRefusal(maybeOrigin.value).message,
+      })
+    }
     if (friends.length >= MAX_FRIENDS) {
       return yield* new Invalid({
         message: `You can list up to ${MAX_FRIENDS} friends.`,
       })
     }
-    const read = yield* readManifest(maybeOrigin.value).pipe(
+    const read = yield* readManifest(maybeOrigin.value, privateHosts).pipe(
       Effect.mapError(({ message }) => new Invalid({ message })),
     )
     const redirected = refuse(read.origin)
@@ -960,13 +993,17 @@ export const suggestFriends = (ownOrigins: ReadonlyArray<string>) =>
     const exploration = yield* walkFriends({
       from: origins,
       readManifest: origin =>
-        Effect.map(readManifest(origin), ({ manifest }) => manifest),
+        Effect.map(
+          readManifest(origin, privateHostsAllowed(ownOrigins)),
+          ({ manifest }) => manifest,
+        ),
       hops: 1,
     })
     return {
       suggestions: suggestionsFrom(exploration, {
         ringHops: 1,
         excluded: [...ownOrigins, ...origins],
+        privateHosts: privateHostsAllowed(ownOrigins),
       }),
       unreachable: exploration.unreachable,
     }
@@ -982,7 +1019,7 @@ export const checkFriends = (ownOrigins: ReadonlyArray<string>) =>
     yield* Effect.forEach(
       friends,
       friend =>
-        readManifest(friend.origin).pipe(
+        readManifest(friend.origin, privateHostsAllowed(ownOrigins)).pipe(
           Effect.flatMap(read =>
             Effect.flatMap(Clock.currentTimeMillis, now =>
               store.recordFriendCheck(friend.origin, {

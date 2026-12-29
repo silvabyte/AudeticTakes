@@ -20,7 +20,7 @@ import {
   decodeManifest,
 } from '@audetic/open-doors'
 
-import { MAX_FRIENDS, Friend } from '../shared/domain'
+import { Friend, MAX_FRIENDS } from '../shared/domain'
 import * as Studio from './studio'
 import { SITE_ORIGIN, polyfillTimingSafeEqual, testSite } from './testWorker'
 
@@ -443,6 +443,70 @@ describe('checking friends', () => {
       await (await site.fetchPath('/.well-known/audetic.json')).json(),
     )
     expect(manifest.friends[0]?.name).toHaveLength(100)
+  })
+})
+
+describe('private addresses', () => {
+  it.each([
+    'localhost:8787',
+    'http://127.0.0.1:8787',
+    '2130706433',
+    '10.0.0.5',
+    '172.20.1.1',
+    '192.168.1.20',
+    '169.254.169.254',
+    'http://[::1]:8787',
+    '[fd00::1]',
+    '[::ffff:127.0.0.1]',
+    'nas',
+    'printer.local',
+    'db.internal',
+  ])('refuses %s on a live site, without reading it', async url => {
+    const response = await add(url)
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('public web address')
+    expect(fetched).toEqual([])
+    expect(await origins()).toEqual([])
+  })
+
+  it('refuses a public address that redirects to a private one', async () => {
+    remote['https://sly.example'] = () =>
+      redirectTo('http://192.168.1.1/.well-known/audetic.json')
+    const response = await add('sly.example')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('public web address')
+    expect(fetched).toEqual(['https://sly.example/.well-known/audetic.json'])
+  })
+
+  it('never reads a stored friend on a private address from a live site', async () => {
+    await site.exec(
+      'INSERT INTO friends (origin, name, position, added_at) VALUES (?, ?, 1, 0)',
+      'http://10.0.0.5',
+      'Router',
+    )
+    remote['http://10.0.0.5'] = manifestOf('http://10.0.0.5', 'Router')
+    expect((await api('/friends/check', 'POST')).status).toBe(200)
+    expect(fetched).toEqual([])
+  })
+
+  it('allows them in local development, where this site is on localhost', async () => {
+    const local = 'http://localhost:1337'
+    remote['http://localhost:1338'] = manifestOf(
+      'http://localhost:1338',
+      'Mara (local)',
+      [local],
+    )
+    const response = await site.send(`${local}/api/friends`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: artistCookie },
+      body: JSON.stringify({ url: 'http://localhost:1338' }),
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({
+      origin: 'http://localhost:1338',
+      name: 'Mara (local)',
+      listsBack: true,
+    })
   })
 })
 

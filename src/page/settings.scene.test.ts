@@ -6,8 +6,8 @@ import { describe, test } from 'vitest'
 import { type Friend, type Profile } from '../shared/domain'
 import {
   AddFriend,
-  Message,
   FriendExploration,
+  Message,
   init,
   update,
   view,

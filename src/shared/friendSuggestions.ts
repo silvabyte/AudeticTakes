@@ -8,6 +8,7 @@ import { Array, Option, Order, Schema } from 'effect'
 import {
   type Exploration,
   type ExploredSite,
+  isPrivateNetworkUrl,
   normalizeOrigin,
 } from '@audetic/open-doors'
 
@@ -27,6 +28,9 @@ export interface SuggestionOptions {
   readonly ringHops: number
   // Addresses that are this site, or already its friends.
   readonly excluded: ReadonlyArray<string>
+  // Whether sites on private addresses (localhost, 192.168.x.x) may be
+  // suggested: only when this site is on one too, in local development.
+  readonly privateHosts: boolean
 }
 
 const byListers = Order.flip(
@@ -39,7 +43,7 @@ const byListers = Order.flip(
 // walk found them in, which follows the artist's order of friends.
 export const suggestionsFrom = (
   exploration: Exploration,
-  { ringHops, excluded }: SuggestionOptions,
+  { ringHops, excluded, privateHosts }: SuggestionOptions,
 ): ReadonlyArray<FriendSuggestion> => {
   const excludedOrigins = Array.getSomes(Array.map(excluded, normalizeOrigin))
   const nameOf = (origin: string): string =>
@@ -50,7 +54,9 @@ export const suggestionsFrom = (
   const candidates = Array.filter(
     exploration.sites,
     site =>
-      site.hops === ringHops && !Array.contains(excludedOrigins, site.origin),
+      site.hops === ringHops &&
+      !Array.contains(excludedOrigins, site.origin) &&
+      (privateHosts || !isPrivateNetworkUrl(site.origin)),
   )
   return Array.map(
     Array.take(Array.sort(candidates, byListers), MAX_SUGGESTIONS),
