@@ -886,6 +886,12 @@ export const addNeighbor = (url: string, ownOrigins: ReadonlyArray<string>) =>
     if (read.origin !== maybeOrigin.value && Option.isSome(redirected)) {
       return yield* redirected.value
     }
+    // NOTE: A site's manifest names the address it publishes, so this site
+    // pasted by another of its addresses (its workers.dev one, say, while
+    // Setup is open on its own domain) still reads as itself.
+    if (Array.some(ownOrigins, own => sameSite(read.manifest.url, own))) {
+      return yield* new Invalid({ message: 'That’s your own site.' })
+    }
     const now = yield* Clock.currentTimeMillis
     const added = yield* store.addNeighbor(
       read.origin,

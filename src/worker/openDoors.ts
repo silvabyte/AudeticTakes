@@ -125,7 +125,8 @@ const serveManifest = Effect.gen(function* () {
 // FEED
 // NOTE: RSS 2.0 with the iTunes and Podcasting 2.0 namespaces, so podcast apps
 // can follow the artist. One item per released song; its enclosure is the
-// primary take, and its GUID stays the same when the primary take changes.
+// primary take. Its GUID names only the song, so it stays the same when the
+// primary take changes, and when the artist sets or changes SITE_DOMAIN.
 
 export interface FeedItem {
   readonly songId: SongId
@@ -228,7 +229,7 @@ export const renderFeed = (
       '    <item>',
       `      ${element('title', item.title)}`,
       `      ${element('link', songUrl)}`,
-      `      <guid isPermaLink="false">${escapeXml(`${origin}/song/${item.songId}`)}</guid>`,
+      `      <guid isPermaLink="false">${escapeXml(`audetic-takes:song:${item.songId}`)}</guid>`,
       `      ${element('description', about)}`,
       ...Option.match(item.maybeReleasedAt, {
         onNone: () => [],

@@ -10,6 +10,7 @@ import {
   DEFAULT_TAPES_URL,
   decodeCatalog,
   decodeManifest,
+  photoUrlOf,
 } from '@audetic/open-doors'
 import { fixtures } from '@audetic/open-doors/fixtures'
 import { D1Client } from '@effect/sql-d1'
@@ -216,6 +217,21 @@ describe('the catalog', () => {
     )
   })
 
+  it('publishes the band photo where readers resolve it, readable anywhere', async () => {
+    await run(
+      Studio.setPhoto(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])),
+    )
+    const catalog = decodeCatalog(
+      await (await fetchPath('/api/catalog', crossOrigin)).json(),
+    )
+    const photoUrl = photoUrlOf(catalog.profile, origin)
+    expect(photoUrl).toMatch(/^https:\/\/wrens\.example\/api\/photos\//)
+    const photo = await fetchPath(new URL(photoUrl ?? '').pathname, crossOrigin)
+    expect(photo.status).toBe(200)
+    expect(photo.headers.get('content-type')).toBe('image/jpeg')
+    expectPublicCors(photo)
+  })
+
   it('decodes the contract fixtures', () => {
     const decode = Schema.decodeUnknownSync(Catalog)
     expect(decode(fixtures['catalog']).singles).toHaveLength(1)
@@ -327,7 +343,7 @@ describe('the feed', () => {
     )
     expect(xml).toContain('<podcast:medium>music</podcast:medium>')
     expect(xml).toContain(
-      `<guid isPermaLink="false">${origin}/song/${released}</guid>`,
+      `<guid isPermaLink="false">audetic-takes:song:${released}</guid>`,
     )
     expect(xml).toContain(
       `<enclosure url="${origin}/api/takes/${primaryTake}/audio" length="64" type="audio/wav" />`,

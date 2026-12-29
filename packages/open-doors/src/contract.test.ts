@@ -84,8 +84,18 @@ describe('the band page', () => {
     )
   })
 
-  it('is absent from older sites', () => {
-    for (const name of ['catalog', 'catalogV03', 'catalogV05']) {
+  it('comes with Evolution and neighbors from v0.5', () => {
+    const { profile } = decodeCatalog(fixtures['catalogV05'])
+    expect(profile.links).toEqual([
+      { label: '', url: 'https://instagram.com/wrens' },
+    ])
+    expect(photoUrlOf(profile, 'https://wrens.example')).toBe(
+      'https://wrens.example/api/photos/photo-2',
+    )
+  })
+
+  it('is absent from sites older than v0.4', () => {
+    for (const name of ['catalog', 'catalogV03']) {
       const { profile } = decodeCatalog(fixtures[name])
       expect(profile.bio).toBeUndefined()
       expect(photoUrlOf(profile, 'https://wrens.example')).toBeNull()

@@ -503,6 +503,18 @@ describe('with the artist’s own domain (SITE_DOMAIN)', () => {
     expect(feed).not.toContain(SITE_ORIGIN)
   })
 
+  it('refuses this site pasted by another of its addresses', async () => {
+    // NOTE: Setup open on the domain itself; the workers.dev address serves
+    // this very site, whose manifest names the domain.
+    site = testSite({ SITE_DOMAIN: new URL(SITE_ORIGIN).hostname })
+    artistCookie = await site.signInAsArtist()
+    remote['https://wrens.workers.dev'] = manifestOf(SITE_ORIGIN, 'The Wrens')
+    const response = await add('wrens.workers.dev')
+    expect(response.status).toBe(422)
+    expect(await response.text()).toContain('your own site')
+    expect(await origins()).toEqual([])
+  })
+
   it('sends Open Doors reads on www to the bare domain', async () => {
     const response = await site.send(
       'https://www.wrens.band/.well-known/audetic.json',

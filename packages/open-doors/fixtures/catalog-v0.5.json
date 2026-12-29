@@ -1,5 +1,11 @@
 {
-  "profile": { "name": "The Wrens", "tagline": "Songs from the harbour" },
+  "profile": {
+    "name": "The Wrens",
+    "tagline": "Songs from the harbour",
+    "bio": "",
+    "links": [{ "label": "", "url": "https://instagram.com/wrens" }],
+    "maybePhotoUrl": "/api/photos/photo-2"
+  },
   "albums": [
     {
       "album": {

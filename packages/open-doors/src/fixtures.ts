@@ -24,7 +24,7 @@ export const fixtures: Readonly<Record<string, unknown>> = {
   catalogBandPage,
   // GET /.well-known/audetic.json from Takes v0.5: neighbors and evolution.
   manifestV05,
-  // GET /api/catalog from Takes v0.5: Playable tracks carry their evolution
-  // and the catalog its neighbors.
+  // GET /api/catalog from Takes v0.5: Playable tracks carry their evolution,
+  // the catalog its neighbors, and the profile the band page's fields.
   catalogV05,
 }
