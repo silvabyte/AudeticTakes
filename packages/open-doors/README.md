@@ -8,13 +8,13 @@ It holds Effect Schemas for the wire shapes, the paths and link builders, and JS
 
 All of these are public `GET`s with `Access-Control-Allow-Origin: *` and never `Allow-Credentials`.
 
-| Path                        | What                                                                                                                                                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/.well-known/audetic.json` | The `Manifest`: name, tagline, origin, catalog and feed URLs, friends, `evolution`, software name and version. Cached for an hour.                                                                            |
+| Path                        | What                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/.well-known/audetic.json` | The `Manifest`: name, tagline, origin, catalog and feed URLs, friends, `evolution`, software name and version. Cached for an hour.                                                                      |
 | `/api/catalog`              | The `Catalog`: profile, albums, singles and (from v0.5) `friends`. Released songs are `Playable` (with their primary take and, from v0.5, `maybeReleasedAt` and `evolution`); teasers are `ComingSoon`. |
-| `/feed.xml`                 | RSS 2.0 with the Podcasting 2.0 namespace (`podcast:medium` `music`). One item per released song, GUID `audetic-takes:song:<songId>`, the same whatever address the feed is read at.                          |
-| `/listen/<songId>/audio`    | The song's audio right now: a short-lived redirect to its primary take. Only for released songs.                                                                                                              |
-| `/api/takes/<takeId>/audio` | A public take's audio, with HTTP range support. Cross-origin reads get `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag` exposed.                                                                 |
+| `/feed.xml`                 | RSS 2.0 with the Podcasting 2.0 namespace (`podcast:medium` `music`). One item per released song, GUID `audetic-takes:song:<songId>`, the same whatever address the feed is read at.                    |
+| `/listen/<songId>/audio`    | The song's audio right now: a short-lived redirect to its primary take. Only for released songs.                                                                                                        |
+| `/api/takes/<takeId>/audio` | A public take's audio, with HTTP range support. Cross-origin reads get `Content-Range`, `Content-Length`, `Accept-Ranges` and `ETag` exposed.                                                           |
 
 A take is public only when its song is Released and it is either the song's primary take or a take the artist shared in the song's Evolution. Evolution takes are stream-only: `?download` answers 403, and they are cached for an hour rather than a day. Anything else answers 404 with no CORS headers.
 
