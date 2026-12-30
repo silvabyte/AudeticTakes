@@ -612,13 +612,31 @@ describe('with the artist’s own domain (SITE_DOMAIN)', () => {
     expect(await origins()).toEqual([])
   })
 
-  it('sends Open Doors reads on www to the bare domain', async () => {
+  it('lets other apps follow www to the bare domain', async () => {
+    // NOTE: A browser drops a cross-origin redirect without CORS headers, and
+    // any redirect of a preflight.
+    for (const path of [
+      '/.well-known/audetic.json',
+      '/api/catalog',
+      '/listen/song-1/audio',
+      '/api/takes/take-1/audio',
+    ]) {
+      const url = `https://www.wrens.band${path}`
+      const response = await site.send(url)
+      expect(response.status).toBe(301)
+      expect(response.headers.get('location')).toBe(`${DOMAIN_ORIGIN}${path}`)
+      expect(response.headers.get('access-control-allow-origin')).toBe('*')
+      const preflight = await site.send(url, { method: 'OPTIONS' })
+      expect(preflight.status).toBe(204)
+      expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    }
+  })
+
+  it('gives other apps no way in through www to anything else', async () => {
     const response = await site.send(
-      'https://www.wrens.band/.well-known/audetic.json',
+      'https://www.wrens.band/api/studio/friends',
     )
     expect(response.status).toBe(301)
-    expect(response.headers.get('location')).toBe(
-      `${DOMAIN_ORIGIN}/.well-known/audetic.json`,
-    )
+    expect(response.headers.has('access-control-allow-origin')).toBe(false)
   })
 })

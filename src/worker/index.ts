@@ -94,23 +94,28 @@ export const route = (
   getHandler: () => Handler,
 ): Promise<Response> => {
   const url = new URL(request.url)
+  // NOTE: Before the www redirect: browsers refuse a redirected preflight.
+  if (request.method === 'OPTIONS' && isOpenDoorsPath(url.pathname)) {
+    return Promise.resolve(preflightResponse())
+  }
   const redirectTarget = wwwRedirectTarget(
     url,
     siteDomainHostname(env.SITE_DOMAIN),
   )
   if (redirectTarget !== null) {
+    const isRead = request.method === 'GET' || request.method === 'HEAD'
+    const redirect = Response.redirect(redirectTarget, isRead ? 301 : 308)
+    // NOTE: A browser follows a redirect to another origin only when the
+    // redirect itself allows it, so an app given the www address needs the
+    // CORS headers here too. They say nothing about what the target allows.
     return Promise.resolve(
-      Response.redirect(
-        redirectTarget,
-        request.method === 'GET' || request.method === 'HEAD' ? 301 : 308,
-      ),
+      isRead && isOpenDoorsPath(url.pathname)
+        ? withPublicCors(redirect)
+        : redirect,
     )
   }
   if (!isWorkerPath(url.pathname)) {
     return env.ASSETS.fetch(request)
-  }
-  if (request.method === 'OPTIONS' && isOpenDoorsPath(url.pathname)) {
-    return Promise.resolve(preflightResponse())
   }
   if (isCrossSiteWrite(request, url)) {
     return Promise.resolve(

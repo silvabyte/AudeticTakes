@@ -17,7 +17,8 @@ export type Friend = typeof Friend.Type
 
 // The origin a person most likely means by what they typed or pasted: a bare
 // host (`mara.band`), a site link or a song link. Only http(s), and never a
-// URL with credentials in it.
+// URL with credentials in it. A dot after the host, as when an address is
+// copied from the end of a sentence, names the same site and is dropped.
 export const normalizeOrigin = (input: string): Option.Option<string> => {
   const trimmed = input.trim()
   if (trimmed === '') {
@@ -33,7 +34,7 @@ export const normalizeOrigin = (input: string): Option.Option<string> => {
   const isWeb = url.protocol === 'https:' || url.protocol === 'http:'
   const hasCredentials = url.username !== '' || url.password !== ''
   return isWeb && !hasCredentials && url.hostname !== ''
-    ? Option.some(url.origin)
+    ? Option.some(url.origin.replace(/\.(?=(?::\d+)?$)/, ''))
     : Option.none()
 }
 

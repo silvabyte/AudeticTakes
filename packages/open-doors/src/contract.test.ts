@@ -148,6 +148,8 @@ describe('normalizeOrigin', () => {
     ['mara.band', 'https://mara.band'],
     ['  https://Mara.Band/listen/song-1?x=1  ', 'https://mara.band'],
     ['http://localhost:1337/', 'http://localhost:1337'],
+    ['mara.band.', 'https://mara.band'],
+    ['http://mara.band.:8080/', 'http://mara.band:8080'],
     ['https://lowtide.workers.dev', 'https://lowtide.workers.dev'],
   ])('reads %s as %s', (input, origin) => {
     expect(normalizeOrigin(input)).toEqual(Option.some(origin))
