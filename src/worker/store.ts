@@ -397,7 +397,10 @@ const make = Effect.gen(function* () {
           status = COALESCE(${status}, status),
           album_id = ${albumChange.albumId},
           track_number = ${albumChange.trackNumber},
-          primary_take_id = COALESCE(${patch.primaryTakeId ?? null}, primary_take_id),
+          primary_take_id = COALESCE(
+            (SELECT id FROM takes WHERE id = ${patch.primaryTakeId ?? null} AND song_id = ${songId}),
+            primary_take_id
+          ),
           updated_at = ${now}
         WHERE id = ${songId}
         RETURNING *
@@ -564,7 +567,7 @@ const make = Effect.gen(function* () {
       }
     })
 
-  const deleteTake = (takeId: TakeId) =>
+  const deleteTake = (takeId: TakeId): Effect.Effect<boolean> =>
     Effect.gen(function* () {
       const maybeStored = yield* findTake(takeId)
       if (Option.isNone(maybeStored)) {
@@ -572,9 +575,20 @@ const make = Effect.gen(function* () {
       }
       const { song, audioKey } = maybeStored.value
       // The song moves off the take before the take goes, so a released song
-      // never points at a deleted or private primary.
+      // never points at a deleted or private primary. If the take became
+      // primary in between (another take was deleted at the same moment, or
+      // the artist chose it), the song moves off it again first.
       yield* moveOffTake(song.id, takeId)
-      yield* sql`DELETE FROM takes WHERE id = ${takeId}`.pipe(orDie)
+      const deleted = yield* sql<{ readonly id: string }>`
+        DELETE FROM takes WHERE id = ${takeId}
+          AND NOT EXISTS (
+            SELECT 1 FROM songs WHERE id = ${song.id} AND primary_take_id = ${takeId}
+          )
+        RETURNING id
+      `.pipe(orDie)
+      if (Array.isReadonlyArrayEmpty(deleted)) {
+        return yield* deleteTake(takeId)
+      }
       yield* touchSong(song.id)
       yield* Effect.promise(() => env.AUDIO.delete(audioKey))
       return true

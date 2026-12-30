@@ -42,9 +42,11 @@ let site: Site
 let artistCookie: string
 let fanCookie: string
 
-// Runs once, just before the Worker next writes a song: what another request
-// does at the worst moment.
-let beforeSongWrite: (() => void) | undefined
+// Runs once, just before the Worker's next query that matches: what another
+// request does at the worst moment.
+let interruption:
+  | { readonly before: RegExp; readonly run: () => void }
+  | undefined
 
 const storeSong = async (status: Status) => {
   const songId = songIds[status]
@@ -81,13 +83,13 @@ const storeSong = async (status: Status) => {
 beforeAll(polyfillTimingSafeEqual)
 
 beforeEach(async () => {
-  beforeSongWrite = undefined
+  interruption = undefined
   site = testSite({
     DB: fakeD1({}, sql => {
-      if (/UPDATE songs/.test(sql) && beforeSongWrite !== undefined) {
-        const interrupt = beforeSongWrite
-        beforeSongWrite = undefined
-        interrupt()
+      if (interruption?.before.test(sql)) {
+        const { run } = interruption
+        interruption = undefined
+        run()
       }
     }),
   })
@@ -493,7 +495,10 @@ describe('two changes to a song at once', () => {
     (await site.run(Studio.songDetail(songIds.Released))).song
 
   const meanwhile = (sql: string, ...params: ReadonlyArray<string>) => {
-    beforeSongWrite = () => void site.exec(sql, ...params)
+    interruption = {
+      before: /UPDATE songs/,
+      run: () => void site.exec(sql, ...params),
+    }
   }
 
   const takeSongPrivate = () =>
@@ -533,5 +538,37 @@ describe('two changes to a song at once', () => {
       const response = await fetchAudio(takeIdOf('Released', role), 'visitor')
       expect(response.status).toBe(404)
     }
+  })
+
+  it('moves the song off a take that becomes primary as it is deleted', async () => {
+    interruption = {
+      before: /DELETE FROM takes/,
+      run: () =>
+        void site.exec(
+          'UPDATE songs SET primary_take_id = ? WHERE id = ?',
+          takeIdOf('Released', 'unshared'),
+          songIds.Released,
+        ),
+    }
+    await site.run(Studio.deleteTake(takeIdOf('Released', 'unshared')))
+    expect(await songNow()).toMatchObject({
+      status: 'Released',
+      maybePrimaryTakeId: Option.some(takeIdOf('Released', 'shared')),
+    })
+  })
+
+  it('keeps the primary take when the one chosen instead is deleted meanwhile', async () => {
+    meanwhile(
+      'DELETE FROM takes WHERE id = ?',
+      takeIdOf('Released', 'unshared'),
+    )
+    await site.run(
+      Studio.updateSong(songIds.Released, {
+        primaryTakeId: takeIdOf('Released', 'unshared'),
+      }),
+    )
+    expect((await songNow()).maybePrimaryTakeId).toEqual(
+      Option.some(takeIdOf('Released', 'primary')),
+    )
   })
 })
