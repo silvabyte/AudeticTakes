@@ -124,7 +124,9 @@ const previewTags = (preview: PagePreview, origin: string): string => {
 }
 
 // NOTE: The page's tags replace the app's own title and description, so a
-// preview never mixes the app's generic description with the artist's.
+// preview never mixes the app's generic description with the artist's. The
+// tags go in through a function, because `$$` and `$&` in a replacement
+// string are patterns: "Ca$$h" would come out as "Ca$h".
 export const withPreview = (
   html: string,
   preview: PagePreview,
@@ -133,7 +135,7 @@ export const withPreview = (
   html
     .replace(/\s*<title>[^<]*<\/title>/, '')
     .replace(/\s*<meta\s+name="description"[^>]*>/, '')
-    .replace('</head>', `  ${previewTags(preview, origin)}\n  </head>`)
+    .replace('</head>', () => `  ${previewTags(preview, origin)}\n  </head>`)
 
 const appShell = (origin: string) =>
   Effect.gen(function* () {

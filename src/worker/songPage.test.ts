@@ -103,6 +103,20 @@ describe('song link previews', () => {
     expect(html.indexOf('og:title')).toBeLessThan(html.indexOf('</head>'))
     expect(html).toContain('<div id="root"></div>')
   })
+
+  it('keep dollar signs in names as they are', () => {
+    const preview = homePreview(
+      {
+        ...catalog,
+        profile: { ...catalog.profile, name: "Ca$$h $'n Co", tagline: '$&' },
+      },
+      origin,
+    )
+    const html = withPreview(shell, preview, origin)
+    expect(html).toContain('<title>Ca$$h $&#39;n Co</title>')
+    expect(html).toContain('<meta name="description" content="$&amp;" />')
+    expect(html.match(/<\/head>/g)).toHaveLength(1)
+  })
 })
 
 const withPhoto: Catalog = {
