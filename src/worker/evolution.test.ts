@@ -42,6 +42,10 @@ let site: Site
 let artistCookie: string
 let fanCookie: string
 
+// Runs once, just before the Worker next writes a song: what another request
+// does at the worst moment.
+let beforeSongWrite: (() => void) | undefined
+
 const storeSong = async (status: Status) => {
   const songId = songIds[status]
   await site.exec(
@@ -77,7 +81,16 @@ const storeSong = async (status: Status) => {
 beforeAll(polyfillTimingSafeEqual)
 
 beforeEach(async () => {
-  site = testSite()
+  beforeSongWrite = undefined
+  site = testSite({
+    DB: fakeD1({}, sql => {
+      if (/UPDATE songs/.test(sql) && beforeSongWrite !== undefined) {
+        const interrupt = beforeSongWrite
+        beforeSongWrite = undefined
+        interrupt()
+      }
+    }),
+  })
   for (const status of ['Private', 'Shadow', 'Released'] as const) {
     await storeSong(status)
   }
@@ -471,6 +484,54 @@ describe('deleting a released song’s primary take', () => {
         status,
         primary: takeIdOf(status, 'unshared'),
       })
+    }
+  })
+})
+
+describe('two changes to a song at once', () => {
+  const songNow = async () =>
+    (await site.run(Studio.songDetail(songIds.Released))).song
+
+  const meanwhile = (sql: string, ...params: ReadonlyArray<string>) => {
+    beforeSongWrite = () => void site.exec(sql, ...params)
+  }
+
+  const takeSongPrivate = () =>
+    meanwhile(
+      `UPDATE songs SET status = 'Private' WHERE id = ?`,
+      songIds.Released,
+    )
+
+  it('keeps a song private when its primary take is deleted meanwhile', async () => {
+    takeSongPrivate()
+    await site.run(Studio.deleteTake(takeIdOf('Released', 'primary')))
+    const song = await songNow()
+    expect(song.status).toBe('Private')
+    // The rule for a Private song, not the one for the Released song it was.
+    expect(song.maybePrimaryTakeId).toEqual(
+      Option.some(takeIdOf('Released', 'unshared')),
+    )
+  })
+
+  it('keeps a song private when it is renamed meanwhile', async () => {
+    takeSongPrivate()
+    await site.run(Studio.updateSong(songIds.Released, { title: 'New name' }))
+    expect(await songNow()).toMatchObject({
+      title: 'New name',
+      status: 'Private',
+    })
+  })
+
+  it('never promotes a take that is unshared meanwhile', async () => {
+    meanwhile(
+      'UPDATE takes SET shared_at = NULL WHERE id = ?',
+      takeIdOf('Released', 'shared'),
+    )
+    await site.run(Studio.deleteTake(takeIdOf('Released', 'primary')))
+    expect((await songNow()).status).toBe('Shadow')
+    for (const role of ['shared', 'unshared'] as const) {
+      const response = await fetchAudio(takeIdOf('Released', role), 'visitor')
+      expect(response.status).toBe(404)
     }
   })
 })

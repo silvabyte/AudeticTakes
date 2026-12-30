@@ -199,6 +199,15 @@ describe('the catalog', () => {
     ])
   })
 
+  it('answers HEAD the same way, for apps that check before reading', async () => {
+    const response = await fetchPath('/api/catalog', {
+      method: 'HEAD',
+      ...crossOrigin,
+    })
+    expect(response.status).toBe(200)
+    expectPublicCors(response)
+  })
+
   it('links fans to Audetic Tapes by default', async () => {
     const catalog = await run(Studio.catalog(origin))
     expect(catalog.maybeCollectUrl).toEqual(

@@ -383,20 +383,21 @@ const make = Effect.gen(function* () {
         },
       )
 
-      const status = patch.status ?? current.status
-      const releasedAt =
-        status === 'Released' && current.status !== 'Released'
-          ? now
-          : Option.getOrNull(current.maybeReleasedAt)
-
+      // NOTE: Only what was sent is written. Writing back the status read
+      // above could undo a change made meanwhile, and make public a song the
+      // artist just took private.
+      const status = patch.status ?? null
       const rows = yield* sql<SongRow>`
         UPDATE songs SET
-          title = ${patch.title ?? current.title},
-          status = ${status},
-          released_at = ${releasedAt},
+          title = COALESCE(${patch.title ?? null}, title),
+          released_at = CASE
+            WHEN ${status} = 'Released' AND status <> 'Released' THEN ${now}
+            ELSE released_at
+          END,
+          status = COALESCE(${status}, status),
           album_id = ${albumChange.albumId},
           track_number = ${albumChange.trackNumber},
-          primary_take_id = ${patch.primaryTakeId ?? Option.getOrNull(current.maybePrimaryTakeId)},
+          primary_take_id = COALESCE(${patch.primaryTakeId ?? null}, primary_take_id),
           updated_at = ${now}
         WHERE id = ${songId}
         RETURNING *
@@ -526,6 +527,43 @@ const make = Effect.gen(function* () {
       WHERE id = ${takeId}
     `.pipe(orDie, Effect.asVoid)
 
+  // Moves a song off a primary take that is about to be deleted. What it
+  // becomes is decided from what was just read, so it is written only while
+  // that still holds: if the artist changed the status, the primary or what is
+  // shared in between, it is decided again.
+  const moveOffTake = (songId: SongId, takeId: TakeId): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const maybeSong = Option.filter(yield* findSong(songId), song =>
+        Option.contains(song.maybePrimaryTakeId, takeId),
+      )
+      if (Option.isNone(maybeSong)) {
+        return
+      }
+      const song = maybeSong.value
+      const next = songAfterTakeDeleted(
+        song,
+        yield* takesForSong(songId),
+        takeId,
+      )
+      const nextTakeId = Option.getOrNull(next.maybePrimaryTakeId)
+      const moved = yield* sql<{ readonly id: string }>`
+        UPDATE songs SET
+          status = ${next.status},
+          primary_take_id = ${nextTakeId}
+        WHERE id = ${songId}
+          AND status = ${song.status}
+          AND primary_take_id = ${takeId}
+          AND (${nextTakeId} IS NULL OR EXISTS (
+            SELECT 1 FROM takes WHERE id = ${nextTakeId}
+              AND (${next.status} <> 'Released' OR shared_at IS NOT NULL)
+          ))
+        RETURNING id
+      `.pipe(orDie)
+      if (Array.isReadonlyArrayEmpty(moved)) {
+        yield* moveOffTake(songId, takeId)
+      }
+    })
+
   const deleteTake = (takeId: TakeId) =>
     Effect.gen(function* () {
       const maybeStored = yield* findTake(takeId)
@@ -535,20 +573,9 @@ const make = Effect.gen(function* () {
       const { song, audioKey } = maybeStored.value
       // The song moves off the take before the take goes, so a released song
       // never points at a deleted or private primary.
-      const next = songAfterTakeDeleted(
-        song,
-        yield* takesForSong(song.id),
-        takeId,
-      )
-      const now = yield* Clock.currentTimeMillis
-      yield* sql`
-        UPDATE songs SET
-          status = ${next.status},
-          primary_take_id = ${Option.getOrNull(next.maybePrimaryTakeId)},
-          updated_at = ${now}
-        WHERE id = ${song.id}
-      `.pipe(orDie)
+      yield* moveOffTake(song.id, takeId)
       yield* sql`DELETE FROM takes WHERE id = ${takeId}`.pipe(orDie)
+      yield* touchSong(song.id)
       yield* Effect.promise(() => env.AUDIO.delete(audioKey))
       return true
     })

@@ -123,7 +123,10 @@ export const route = (
   }
   // NOTE: The public catalog reads the same for everyone, so any site may
   // read it (Open Doors).
-  if (url.pathname === catalogPath && request.method === 'GET') {
+  if (
+    url.pathname === catalogPath &&
+    (request.method === 'GET' || request.method === 'HEAD')
+  ) {
     return handler(request).then(withPublicCors)
   }
   return handler(request)
