@@ -90,7 +90,13 @@ describe('workerFirstRoutes', () => {
 
   it('sends the public pages to the Worker', () => {
     expect(workerFirstRoutes(null)).toEqual(
-      expect.arrayContaining(['/', '/listen/*', '/api/*']),
+      expect.arrayContaining([
+        '/',
+        '/listen/*',
+        '/api/*',
+        '/.well-known/audetic.json',
+        '/feed.xml',
+      ]),
     )
     expect(workerFirstRoutes('wahini.example')).toContain('/*')
   })

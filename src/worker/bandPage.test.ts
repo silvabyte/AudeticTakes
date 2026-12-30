@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { sha256 } from './crypto'
 import { type WorkerEnv } from './env'
 import worker, { makeHandler } from './index'
-import { fakeD1, fakeR2 } from './testDoubles'
+import { fakeD1, fakeR2 } from './testWorker'
 
 const origin = 'https://takes.wrens.workers.dev'
 

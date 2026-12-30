@@ -30,11 +30,15 @@ const catalog: Catalog = {
           takeId: TakeId.make('take-1'),
           title: 'Night <Drive>',
           maybeDurationMs: Option.none(),
+          maybeReleasedAt: Option.none(),
+          evolution: [],
         }),
       ],
     },
   ],
   singles: [PublicTrack.ComingSoon({ songId: teaser, title: 'Ghosts' })],
+  maybeCollectUrl: Option.none(),
+  friends: [],
 }
 
 const origin = 'https://wrens.example'
@@ -98,6 +102,20 @@ describe('song link previews', () => {
     expect(html).toContain('<meta name="twitter:card" content="summary" />')
     expect(html.indexOf('og:title')).toBeLessThan(html.indexOf('</head>'))
     expect(html).toContain('<div id="root"></div>')
+  })
+
+  it('keep dollar signs in names as they are', () => {
+    const preview = homePreview(
+      {
+        ...catalog,
+        profile: { ...catalog.profile, name: "Ca$$h $'n Co", tagline: '$&' },
+      },
+      origin,
+    )
+    const html = withPreview(shell, preview, origin)
+    expect(html).toContain('<title>Ca$$h $&#39;n Co</title>')
+    expect(html).toContain('<meta name="description" content="$&amp;" />')
+    expect(html.match(/<\/head>/g)).toHaveLength(1)
   })
 })
 

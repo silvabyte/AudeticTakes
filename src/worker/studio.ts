@@ -6,7 +6,9 @@ import {
   Array,
   Clock,
   Data,
+  Duration,
   Effect,
+  Match,
   Option,
   Order,
   Result,
@@ -14,11 +16,26 @@ import {
 } from 'effect'
 
 import {
+  DEFAULT_TAPES_URL,
+  type Manifest,
+  collectSiteUrl,
+  decodeManifest,
+  isPrivateNetworkUrl,
+  listsFriend,
+  manifestUrl,
+  normalizeOrigin,
+  siteName,
+  walkFriends,
+} from '@audetic/open-doors'
+
+import {
+  Conflict,
   Invalid,
   MAX_PHOTO_BYTES,
   NotFound,
   type ProfileDraft,
   type SongChanges,
+  type TakeChanges,
   type UploadedTake,
   songPagePath,
 } from '../shared/api'
@@ -27,6 +44,8 @@ import {
   type Catalog,
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
+  MAX_FRIENDS,
+  MAX_LINER_NOTE_LENGTH,
   PublicTrack,
   type PublicTrack as PublicTrackType,
   type RecorderSettings,
@@ -39,9 +58,16 @@ import {
   findPublicTrack,
 } from '../shared/domain'
 import { fansCsvFileName, fansToCsv } from '../shared/fanCsv'
+import { suggestionsFrom } from '../shared/friendSuggestions'
 import { cleanLinks } from '../shared/links'
+import {
+  evolutionOf,
+  evolutionPreview,
+  takeVisibility,
+} from '../shared/visibility'
 import { Env } from './env'
 import { playableAudio, playbackMetadata } from './playableAudio'
+import { readCapped } from './readCapped'
 import { PHOTO_KEY_PREFIX, Store } from './store'
 
 // HELPERS
@@ -153,15 +179,53 @@ export const saveLyrics = (songId: SongId, body: string) =>
 export const findTake = (takeId: TakeId) =>
   orNotFound('take')(Store.use(store => store.findTake(takeId)))
 
+const cleanText = (maybeText: Option.Option<string>): Option.Option<string> =>
+  Option.filter(Option.map(maybeText, String.trim), String.isNonEmpty)
+
 export const labelTake = (takeId: TakeId, maybeLabel: Option.Option<string>) =>
   Effect.gen(function* () {
     const store = yield* Store
     return yield* orNotFound('take')(
-      store.labelTake(
-        takeId,
-        Option.filter(Option.map(maybeLabel, String.trim), String.isNonEmpty),
-      ),
+      store.labelTake(takeId, cleanText(maybeLabel)),
     )
+  })
+
+export const setLinerNote = (
+  takeId: TakeId,
+  maybeLinerNote: Option.Option<string>,
+) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const maybeNote = cleanText(maybeLinerNote)
+    if (Option.exists(maybeNote, note => note.length > MAX_LINER_NOTE_LENGTH)) {
+      return yield* new Invalid({
+        message: `A liner note is at most ${MAX_LINER_NOTE_LENGTH} characters.`,
+      })
+    }
+    return yield* orNotFound('take')(store.setLinerNote(takeId, maybeNote))
+  })
+
+// Shares a take in its song's Evolution, or stops sharing it. Fans hear it
+// only while the song is Released (see takeVisibility).
+export const shareTake = (takeId: TakeId, isShared: boolean) =>
+  orNotFound('take')(Store.use(store => store.shareTake(takeId, isShared)))
+
+// Applies only the changes that were sent. A liner note that is too long
+// fails before anything changes.
+export const updateTake = (takeId: TakeId, changes: TakeChanges) =>
+  Effect.gen(function* () {
+    yield* findTake(takeId)
+    if (changes.maybeLinerNote !== undefined) {
+      yield* setLinerNote(takeId, changes.maybeLinerNote)
+    }
+    if (changes.maybeLabel !== undefined) {
+      yield* labelTake(takeId, changes.maybeLabel)
+    }
+    if (changes.isShared !== undefined) {
+      yield* shareTake(takeId, changes.isShared)
+    }
+    const { take } = yield* findTake(takeId)
+    return take
   })
 
 export const deleteTake = (takeId: TakeId) =>
@@ -171,6 +235,18 @@ export const deleteTake = (takeId: TakeId) =>
       return yield* new NotFound({ resource: 'take' })
     }
   })
+
+// EVOLUTION
+
+// What fans hear of a song's Evolution, or will hear once it is Released.
+export const songEvolution = (songId: SongId) =>
+  Effect.map(songDetail(songId), ({ song, takes }) => ({
+    songId: song.id,
+    title: song.title,
+    status: song.status,
+    isPublic: song.status === 'Released',
+    takes: evolutionPreview(song, takes),
+  }))
 
 // TAKE AUDIO
 
@@ -475,6 +551,46 @@ export const fansCsv = Effect.gen(function* () {
   }
 })
 
+// PUBLIC ACCESS
+// NOTE: The rule for who may hear a take lives in ../shared/visibility.ts, so
+// the studio can preview it exactly; everything here uses it through these
+// names.
+
+export {
+  type TakeVisibility,
+  evolutionOf,
+  isPublic,
+  takeVisibility,
+} from '../shared/visibility'
+
+// AUDETIC TAPES
+// NOTE: TAPES_URL points the public page's Collect links at an Audetic Tapes.
+// Unset or empty means Mat's Tapes, so an artist who merges an update without
+// reading it still gets working links; `off` hides them.
+
+export const resolveTapesUrl = (
+  configured: string | undefined,
+): Option.Option<string> => {
+  const value = String.trim(configured ?? '')
+  if (String.isEmpty(value)) {
+    return Option.some(DEFAULT_TAPES_URL)
+  }
+  if (['off', 'none', 'false'].includes(value.toLowerCase())) {
+    return Option.none()
+  }
+  return URL.canParse(value) && /^https?:$/.test(new URL(value).protocol)
+    ? Option.some(value.replace(/\/+$/, ''))
+    : Option.some(DEFAULT_TAPES_URL)
+}
+
+export const collectUrl = (origin: string) =>
+  Effect.gen(function* () {
+    const env = yield* Env
+    return Option.map(resolveTapesUrl(env.TAPES_URL), tapesUrl =>
+      collectSiteUrl(tapesUrl, origin),
+    )
+  })
+
 // PUBLIC CATALOG
 
 const toPublicTrack = (
@@ -489,17 +605,17 @@ const toPublicTrack = (
       PublicTrack.ComingSoon({ songId: song.id, title: song.title }),
     )
   }
-  return Option.flatMap(song.maybePrimaryTakeId, primaryTakeId =>
-    Option.map(
-      Array.findFirst(takes, take => take.id === primaryTakeId),
-      take =>
-        PublicTrack.Playable({
-          songId: song.id,
-          takeId: take.id,
-          title: song.title,
-          maybeDurationMs: take.maybeDurationMs,
-        }),
-    ),
+  return Option.map(
+    Array.findFirst(takes, take => takeVisibility(song, take) === 'Primary'),
+    take =>
+      PublicTrack.Playable({
+        songId: song.id,
+        takeId: take.id,
+        title: song.title,
+        maybeDurationMs: take.maybeDurationMs,
+        maybeReleasedAt: song.maybeReleasedAt,
+        evolution: evolutionOf(song, takes),
+      }),
   )
 }
 
@@ -509,49 +625,65 @@ const byTrackNumber = Order.mapInput(Order.Number, (song: Song) =>
 
 const byCreatedAt = Order.mapInput(Order.Number, (song: Song) => song.createdAt)
 
-export const catalog = Effect.gen(function* () {
-  const store = yield* Store
-  const [profile, songs, takes, albums] = yield* Effect.all(
-    [store.profile, store.listSongs, store.listAllTakes, store.listAlbums],
-    { concurrency: 'unbounded' },
-  )
+// `origin` is this site's own, such as https://wrens.example.
+export const catalog = (origin: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const [profile, songs, takes, albums, maybeCollectUrl, friends] =
+      yield* Effect.all(
+        [
+          store.profile,
+          store.listSongs,
+          store.listAllTakes,
+          store.listAlbums,
+          collectUrl(origin),
+          store.listFriends,
+        ],
+        { concurrency: 'unbounded' },
+      )
 
-  const publicTracks = (candidates: ReadonlyArray<Song>) =>
-    Array.getSomes(
-      Array.map(candidates, song =>
-        toPublicTrack(
-          song,
-          Array.filter(takes, take => take.songId === song.id),
+    const publicTracks = (candidates: ReadonlyArray<Song>) =>
+      Array.getSomes(
+        Array.map(candidates, song =>
+          toPublicTrack(
+            song,
+            Array.filter(takes, take => take.songId === song.id),
+          ),
         ),
+      )
+
+    const publicAlbums = Array.getSomes(
+      Array.map(albums, album => {
+        const tracks = publicTracks(
+          Array.sort(
+            Array.filter(songs, song =>
+              Option.contains(song.maybeAlbumId, album.id),
+            ),
+            byTrackNumber,
+          ),
+        )
+        return Array.isReadonlyArrayNonEmpty(tracks)
+          ? Option.some({ album, tracks })
+          : Option.none()
+      }),
+    )
+
+    const singles = publicTracks(
+      Array.sort(
+        Array.filter(songs, song => Option.isNone(song.maybeAlbumId)),
+        Order.flip(byCreatedAt),
       ),
     )
 
-  const publicAlbums = Array.getSomes(
-    Array.map(albums, album => {
-      const tracks = publicTracks(
-        Array.sort(
-          Array.filter(songs, song =>
-            Option.contains(song.maybeAlbumId, album.id),
-          ),
-          byTrackNumber,
-        ),
-      )
-      return Array.isReadonlyArrayNonEmpty(tracks)
-        ? Option.some({ album, tracks })
-        : Option.none()
-    }),
-  )
-
-  const singles = publicTracks(
-    Array.sort(
-      Array.filter(songs, song => Option.isNone(song.maybeAlbumId)),
-      Order.flip(byCreatedAt),
-    ),
-  )
-
-  const result: Catalog = { profile, albums: publicAlbums, singles }
-  return result
-})
+    const result: Catalog = {
+      profile,
+      albums: publicAlbums,
+      singles,
+      maybeCollectUrl,
+      friends: Array.map(friends, ({ origin, name }) => ({ origin, name })),
+    }
+    return result
+  })
 
 // SONG LINKS
 // NOTE: What a song link shows the public: the song to play, a teaser, or
@@ -564,7 +696,7 @@ export const songLink = (songId: SongId, origin: string) =>
     const store = yield* Store
     const song = yield* orNotFound('song')(store.findSong(songId))
     const shows: SongLinkShows = Option.match(
-      findPublicTrack(yield* catalog, songId),
+      findPublicTrack(yield* catalog(origin), songId),
       { onNone: () => 'NotPublic', onSome: track => track._tag },
     )
     return {
@@ -573,4 +705,333 @@ export const songLink = (songId: SongId, origin: string) =>
       url: `${origin}${songPagePath(song.id)}`,
       shows,
     }
+  })
+
+// FRIENDS
+// NOTE: Adding or checking a friend reads its Open Doors manifest, so only
+// sites that speak the contract can be friends, and the name shown is the
+// one the friend gave itself. The read is I/O, not CPU, so it fits the free
+// plan's budget. It is capped all the same, because the other end may be
+// slow, huge or hostile: one deadline covers every redirect and the whole
+// body, the body is read only up to MAX_MANIFEST_BYTES, and redirects are
+// followed by hand, at most MAX_MANIFEST_REDIRECTS of them, since each one is
+// a subrequest out of the Worker's per-request allowance.
+// A live site never reads, or lists, a site on this machine or a private
+// network (localhost, 192.168.x.x and the like), so a friend can't be used
+// to probe the network the Worker runs in. Only a site that itself runs on
+// such an address, as in local development, may: see privateHostsAllowed.
+
+const MANIFEST_TIMEOUT = Duration.seconds(8)
+const MAX_MANIFEST_BYTES = 64 * 1024
+const MAX_MANIFEST_REDIRECTS = 3
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
+  301, 302, 303, 307, 308,
+])
+
+export class FriendUnreadable extends Data.TaggedError('FriendUnreadable')<{
+  readonly message: string
+}> {}
+
+interface ReadManifest {
+  readonly manifest: Manifest
+  // Where the manifest really came from, after any redirect.
+  readonly origin: string
+}
+
+const unreadable = (message: string) => new FriendUnreadable({ message })
+
+const privateHostRefusal = (origin: string) =>
+  unreadable(
+    `${origin} is on a private network or leads to one. Friends need a public web address.`,
+  )
+
+type FetchedManifest =
+  | { readonly _tag: 'Body'; readonly url: string; readonly text: string }
+  | { readonly _tag: 'Status'; readonly status: number }
+  | { readonly _tag: 'TooLarge' }
+  | { readonly _tag: 'TooManyRedirects' }
+  | { readonly _tag: 'BadRedirect' }
+  | { readonly _tag: 'PrivateHost' }
+
+const discard = async (response: Response): Promise<void> => {
+  await response.body?.cancel().catch(() => undefined)
+}
+
+const fetchManifestText = async (
+  url: string,
+  redirectsLeft: number,
+  privateHosts: boolean,
+  signal: AbortSignal,
+): Promise<FetchedManifest> => {
+  if (!privateHosts && isPrivateNetworkUrl(url)) {
+    return { _tag: 'PrivateHost' }
+  }
+  const response = await fetch(url, {
+    headers: { accept: 'application/json' },
+    redirect: 'manual',
+    signal,
+  })
+  const location = response.headers.get('location')
+  if (REDIRECT_STATUSES.has(response.status) && location !== null) {
+    await discard(response)
+    if (redirectsLeft === 0) {
+      return { _tag: 'TooManyRedirects' }
+    }
+    if (!URL.canParse(location, url)) {
+      return { _tag: 'BadRedirect' }
+    }
+    const next = new URL(location, url)
+    return next.protocol === 'https:' || next.protocol === 'http:'
+      ? fetchManifestText(next.href, redirectsLeft - 1, privateHosts, signal)
+      : { _tag: 'BadRedirect' }
+  }
+  if (!response.ok) {
+    await discard(response)
+    return { _tag: 'Status', status: response.status }
+  }
+  if (
+    Number(response.headers.get('content-length') ?? 0) > MAX_MANIFEST_BYTES
+  ) {
+    await discard(response)
+    return { _tag: 'TooLarge' }
+  }
+  const body = await readCapped(response.body, MAX_MANIFEST_BYTES)
+  return body._tag === 'TooLarge'
+    ? body
+    : { _tag: 'Body', url, text: new TextDecoder().decode(body.bytes) }
+}
+
+// Whether this site may read and list friends on private addresses: only
+// when it is itself on one (local development), never on a live site.
+// `ownOrigins` are this site's addresses (see ./requestOrigin.ts).
+export const privateHostsAllowed = (ownOrigins: ReadonlyArray<string>) =>
+  Array.some(ownOrigins, isPrivateNetworkUrl)
+
+export const readManifest = (origin: string, privateHosts = false) =>
+  Effect.gen(function* () {
+    const fetched = yield* Effect.tryPromise({
+      try: signal =>
+        fetchManifestText(
+          manifestUrl(origin),
+          MAX_MANIFEST_REDIRECTS,
+          privateHosts,
+          signal,
+        ),
+      catch: () => unreadable(`Couldn’t reach ${origin}.`),
+    }).pipe(
+      Effect.timeout(MANIFEST_TIMEOUT),
+      Effect.mapError(error =>
+        error instanceof FriendUnreadable
+          ? error
+          : unreadable(`${origin} took too long to answer.`),
+      ),
+    )
+    const notAudetic = unreadable(
+      `${origin} isn’t an Audetic site, or it needs to update Audetic Takes first.`,
+    )
+    return yield* Match.value(fetched).pipe(
+      Match.tagsExhaustive({
+        Status: ({ status }) =>
+          Effect.fail(
+            status === 404
+              ? notAudetic
+              : unreadable(`${origin} answered with an error (${status}).`),
+          ),
+        TooLarge: () => Effect.fail(notAudetic),
+        TooManyRedirects: () =>
+          Effect.fail(
+            unreadable(
+              `${origin} sends its address somewhere else too many times. Paste the address it ends up at.`,
+            ),
+          ),
+        BadRedirect: () =>
+          Effect.fail(
+            unreadable(
+              `${origin} sends its address somewhere that isn’t a web page.`,
+            ),
+          ),
+        PrivateHost: () => Effect.fail(privateHostRefusal(origin)),
+        Body: ({ text, url }) =>
+          Effect.map(
+            Effect.try({
+              try: () => decodeManifest(JSON.parse(text)),
+              catch: () => notAudetic,
+            }),
+            (manifest): ReadManifest => ({
+              manifest,
+              origin: Option.getOrElse(normalizeOrigin(url), () => origin),
+            }),
+          ),
+      }),
+    )
+  })
+
+export const listFriends = Store.use(store => store.listFriends)
+
+const listsAny = (manifest: Manifest, origins: ReadonlyArray<string>) =>
+  Array.some(origins, origin => listsFriend(manifest, origin))
+
+const sameSite = (left: string, right: string): boolean =>
+  Option.exists(normalizeOrigin(left), origin =>
+    Option.contains(normalizeOrigin(right), origin),
+  )
+
+// `url` is whatever the artist typed or pasted: a bare host, a site link or a
+// song link. `ownOrigins` are this site's addresses (its own domain and the
+// one the request came in on), which can't be its own friend.
+export const addFriend = (url: string, ownOrigins: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const maybeOrigin = normalizeOrigin(url)
+    if (Option.isNone(maybeOrigin)) {
+      return yield* new Invalid({
+        message: 'Paste the address of an Audetic site, such as mara.band.',
+      })
+    }
+    const friends = yield* store.listFriends
+    const refuse = (origin: string): Option.Option<Invalid | Conflict> =>
+      Array.some(ownOrigins, own => sameSite(origin, own))
+        ? Option.some(new Invalid({ message: 'That’s your own site.' }))
+        : Array.some(friends, friend => sameSite(friend.origin, origin))
+          ? Option.some(
+              new Conflict({ message: 'That site is already a friend.' }),
+            )
+          : Option.none()
+    const refusal = refuse(maybeOrigin.value)
+    if (Option.isSome(refusal)) {
+      return yield* refusal.value
+    }
+    const privateHosts = privateHostsAllowed(ownOrigins)
+    if (!privateHosts && isPrivateNetworkUrl(maybeOrigin.value)) {
+      return yield* new Invalid({
+        message: privateHostRefusal(maybeOrigin.value).message,
+      })
+    }
+    if (friends.length >= MAX_FRIENDS) {
+      return yield* new Invalid({
+        message: `You can list up to ${MAX_FRIENDS} friends.`,
+      })
+    }
+    const read = yield* readManifest(maybeOrigin.value, privateHosts).pipe(
+      Effect.mapError(({ message }) => new Invalid({ message })),
+    )
+    const redirected = refuse(read.origin)
+    if (read.origin !== maybeOrigin.value && Option.isSome(redirected)) {
+      return yield* redirected.value
+    }
+    // NOTE: A site's manifest names the address it publishes, so this site
+    // pasted by another of its addresses (its workers.dev one, say, while
+    // Setup is open on its own domain) still reads as itself.
+    if (Array.some(ownOrigins, own => sameSite(read.manifest.url, own))) {
+      return yield* new Invalid({ message: 'That’s your own site.' })
+    }
+    const now = yield* Clock.currentTimeMillis
+    const added = yield* store.addFriend(
+      read.origin,
+      {
+        name: siteName(read.manifest.name, read.origin),
+        verifiedAt: now,
+        listsBack: listsAny(read.manifest, ownOrigins),
+      },
+      MAX_FRIENDS,
+    )
+    if (Option.isSome(added)) {
+      return added.value
+    }
+    // NOTE: Something else added a friend while this one was being read.
+    const latest = yield* store.listFriends
+    return yield* latest.length >= MAX_FRIENDS
+      ? new Invalid({
+          message: `You can list up to ${MAX_FRIENDS} friends.`,
+        })
+      : new Conflict({ message: 'That site is already a friend.' })
+  })
+
+export const removeFriend = (origin: string) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const friends = yield* store.listFriends
+    const maybeFriend = Array.findFirst(friends, friend =>
+      sameSite(friend.origin, origin),
+    )
+    if (Option.isNone(maybeFriend)) {
+      return yield* new NotFound({ resource: 'friend' })
+    }
+    yield* store.removeFriend(maybeFriend.value.origin)
+  })
+
+// `origins` must name every friend exactly once, in the new order.
+export const arrangeFriends = (origins: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const friends = yield* store.listFriends
+    const ordered = Array.map(origins, origin =>
+      Array.findFirst(friends, friend => sameSite(friend.origin, origin)),
+    )
+    const stored = Array.map(Array.getSomes(ordered), friend => friend.origin)
+    const isPermutation =
+      Array.every(ordered, Option.isSome) &&
+      new Set(stored).size === friends.length &&
+      stored.length === friends.length
+    if (!isPermutation) {
+      return yield* new Invalid({
+        message: 'List every friend exactly once, in the order you want.',
+      })
+    }
+    yield* store.arrangeFriends(stored)
+    return yield* store.listFriends
+  })
+
+// Sites the friends list that this site doesn't, read from each
+// friend's manifest (one request per friend, like checkFriends).
+// Setup finds the same in the browser; see ../friendSuggestions.ts.
+export const suggestFriends = (ownOrigins: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const friends = yield* store.listFriends
+    const origins = Array.map(friends, friend => friend.origin)
+    const exploration = yield* walkFriends({
+      from: origins,
+      readManifest: origin =>
+        Effect.map(
+          readManifest(origin, privateHostsAllowed(ownOrigins)),
+          ({ manifest }) => manifest,
+        ),
+      hops: 1,
+    })
+    return {
+      suggestions: suggestionsFrom(exploration, {
+        ringHops: 1,
+        excluded: [...ownOrigins, ...origins],
+        privateHosts: privateHostsAllowed(ownOrigins),
+      }),
+      unreachable: exploration.unreachable,
+    }
+  })
+
+// Reads every friend's manifest again, to pick up new names and whether
+// they list this site back. A friend that can't be read keeps what it had;
+// its verifiedAt shows when it last answered.
+export const checkFriends = (ownOrigins: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const store = yield* Store
+    const friends = yield* store.listFriends
+    const checks = yield* Effect.forEach(
+      friends,
+      friend =>
+        readManifest(friend.origin, privateHostsAllowed(ownOrigins)).pipe(
+          Effect.flatMap(({ manifest }) =>
+            Effect.map(Clock.currentTimeMillis, now => ({
+              origin: friend.origin,
+              name: siteName(manifest.name, friend.name),
+              verifiedAt: now,
+              listsBack: listsAny(manifest, ownOrigins),
+            })),
+          ),
+          Effect.option,
+        ),
+      { concurrency: 4 },
+    )
+    yield* store.recordFriendChecks(Array.getSomes(checks))
+    return yield* store.listFriends
   })

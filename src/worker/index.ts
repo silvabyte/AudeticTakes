@@ -2,6 +2,7 @@ import { Layer } from 'effect'
 import { HttpRouter, HttpServer } from 'effect/http'
 import { HttpApiBuilder } from 'effect/http-api'
 
+import { catalogPath, feedPath, manifestPath } from '@audetic/open-doors'
 import { D1Client } from '@effect/sql-d1'
 
 import { AudeticApi, llmsTxtPath, mcpPath, songPagePrefix } from '../shared/api'
@@ -14,6 +15,12 @@ import { FanExportRoutes } from './fanExport'
 import { ApiHandlers } from './handlers'
 import { McpRoutes } from './mcp'
 import { handleLegacyMcp, isLegacyMcpRequest } from './mcpCompat'
+import {
+  OpenDoorsRoutes,
+  isOpenDoorsPath,
+  preflightResponse,
+  withPublicCors,
+} from './openDoors'
 import { PhotoRoutes } from './photo'
 import { HomePageRoutes, SongPageRoutes } from './songPage'
 import { Store } from './store'
@@ -36,6 +43,7 @@ export const makeHandler = (env: WorkerEnv) => {
     FanExportRoutes,
     HomePageRoutes,
     SongPageRoutes,
+    OpenDoorsRoutes,
     McpRoutes(Services),
   ).pipe(
     HttpRouter.provideRequest(Services),
@@ -48,7 +56,9 @@ export const makeHandler = (env: WorkerEnv) => {
   return HttpRouter.toWebHandler(App).handler
 }
 
-let cachedHandler: ReturnType<typeof makeHandler> | undefined
+type Handler = ReturnType<typeof makeHandler>
+
+let cachedHandler: Handler | undefined
 
 // NOTE: `/` is the public page; the Worker adds the artist's link preview
 // tags to it.
@@ -57,7 +67,9 @@ const isWorkerPath = (pathname: string): boolean =>
   pathname.startsWith('/api/') ||
   pathname.startsWith(songPagePrefix) ||
   pathname === mcpPath ||
-  pathname === llmsTxtPath
+  pathname === llmsTxtPath ||
+  pathname === manifestPath ||
+  pathname === feedPath
 
 // NOTE: Cookie-authenticated writes from another site are refused. Requests
 // that carry an agent key in the Authorization header are exempt: auth.ts
@@ -74,33 +86,59 @@ const isCrossSiteWrite = (request: Request, url: URL): boolean => {
   return origin !== null && origin !== url.origin
 }
 
+// Everything the Worker does with a request, given the way to get the Effect
+// handler (built once per isolate in production, once per test in tests).
+export const route = (
+  request: Request,
+  env: WorkerEnv,
+  getHandler: () => Handler,
+): Promise<Response> => {
+  const url = new URL(request.url)
+  // NOTE: Before the www redirect: browsers refuse a redirected preflight.
+  if (request.method === 'OPTIONS' && isOpenDoorsPath(url.pathname)) {
+    return Promise.resolve(preflightResponse())
+  }
+  const redirectTarget = wwwRedirectTarget(
+    url,
+    siteDomainHostname(env.SITE_DOMAIN),
+  )
+  if (redirectTarget !== null) {
+    const isRead = request.method === 'GET' || request.method === 'HEAD'
+    const redirect = Response.redirect(redirectTarget, isRead ? 301 : 308)
+    // NOTE: A browser follows a redirect to another origin only when the
+    // redirect itself allows it, so an app given the www address needs the
+    // CORS headers here too. They say nothing about what the target allows.
+    return Promise.resolve(
+      isRead && isOpenDoorsPath(url.pathname)
+        ? withPublicCors(redirect)
+        : redirect,
+    )
+  }
+  if (!isWorkerPath(url.pathname)) {
+    return env.ASSETS.fetch(request)
+  }
+  if (isCrossSiteWrite(request, url)) {
+    return Promise.resolve(
+      new Response('Cross-site request refused', { status: 403 }),
+    )
+  }
+  const handler = getHandler()
+  if (url.pathname === mcpPath && isLegacyMcpRequest(request)) {
+    return handleLegacyMcp(request, forwarded => handler(forwarded))
+  }
+  // NOTE: The public catalog reads the same for everyone, so any site may
+  // read it (Open Doors).
+  if (
+    url.pathname === catalogPath &&
+    (request.method === 'GET' || request.method === 'HEAD')
+  ) {
+    return handler(request).then(withPublicCors)
+  }
+  return handler(request)
+}
+
 export default {
   fetch(request: Request, env: WorkerEnv): Promise<Response> {
-    const url = new URL(request.url)
-    const redirectTarget = wwwRedirectTarget(
-      url,
-      siteDomainHostname(env.SITE_DOMAIN),
-    )
-    if (redirectTarget !== null) {
-      return Promise.resolve(
-        Response.redirect(
-          redirectTarget,
-          request.method === 'GET' || request.method === 'HEAD' ? 301 : 308,
-        ),
-      )
-    }
-    if (!isWorkerPath(url.pathname)) {
-      return env.ASSETS.fetch(request)
-    }
-    if (isCrossSiteWrite(request, url)) {
-      return Promise.resolve(
-        new Response('Cross-site request refused', { status: 403 }),
-      )
-    }
-    const handler = (cachedHandler ??= makeHandler(env))
-    if (url.pathname === mcpPath && isLegacyMcpRequest(request)) {
-      return handleLegacyMcp(request, forwarded => handler(forwarded))
-    }
-    return handler(request)
+    return route(request, env, () => (cachedHandler ??= makeHandler(env)))
   },
 }

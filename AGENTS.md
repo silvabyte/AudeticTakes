@@ -17,6 +17,8 @@ Audetic Takes is one product in the Audetic suite. One deployment serves one art
 - **Take**: one recording of a song (the spec calls it an _iteration_). Numbered per song: TK 01, TK 02, and so on.
 - **Primary take**: the take that represents a song in playlists and on the public page.
 - **Release status**: `Private`, `Shadow` or `Released`. The UI calls `Shadow` a **Teaser**: it is listed publicly but greyed out and unplayable.
+- **Evolution**: the takes of a released song that the artist chose to share, played in order up to the primary take, each with an optional public **liner note**. Fans can stream them but not download them.
+- **Friend**: another Audetic site the artist links to. Friends form a webring that Tapes Explore walks two hops deep.
 - **Lyric version**: an immutable snapshot. Saving lyrics always adds a version and never edits one.
 - **Viewer**: who is looking. `Artist` (credentials from deploy secrets), `Fan` (a row in `fans`) or `Visitor`.
 - **Profile**: what the public page says about the artist: name, tagline, bio, links (label + URL; the platform and icon are read from the hostname by `src/shared/links.ts`, never stored) and one photo (R2 `photos/<id>`, a new id per photo, served immutable at `/api/photos/<id>`).
@@ -49,6 +51,17 @@ Artists run forks. Every push to `main` that passes CI is released automatically
 - **Changing `.github/workflows/`** sends artists without `AUDETIC_SYNC_TOKEN` down the manual Sync fork path. Batch workflow changes rather than drip them.
 - **Every release gets a CHANGELOG entry written for musicians.** The update pull request shows it to them. A change with no Unreleased notes still releases, with a generic "small fixes" line.
 - Deploys use the fixed Alchemy stage `production`, so a local `bun run deploy` and the fork's Deploy workflow update the same app.
+
+## Open Doors (public contract)
+
+Other apps read each Takes site through **Open Doors**: `/.well-known/audetic.json` (manifest), `/api/catalog`, `/feed.xml`, `/listen/:songId/audio` (redirects to the primary take) and public take audio. They are served from `src/worker/openDoors.ts`. **Audetic Tapes** is the fan app that reads them. It lives in its own repository, and its Locker relay is served from the same origin under `tapes.audetic.link/l/*`.
+
+- The contract is `packages/open-doors` (`@audetic/open-doors`, a Bun workspace package): wire schemas, paths, Tapes link builders and JSON fixtures. Change the contract there first. **Additive only**: never rename or remove a manifest or catalog field. Add a fixture for each new shape and keep the old ones, because they stand for forks that haven't updated yet. `src/worker/openDoors.test.ts` checks what the Worker sends against the contract.
+- Who may hear a take is decided in exactly one place, `takeVisibility` in `src/shared/visibility.ts` (re-exported as `Studio.takeVisibility`; the studio UI uses it to preview what fans hear). A take is `Primary`, `Evolution` or `Private`. The audio route, the catalog, the cache headers and the CORS headers all follow it. `Evolution` takes are public but stream-only: `?download` is refused unless the artist asks. Public responses get `Access-Control-Allow-Origin: *` and never `Allow-Credentials`. A response authorized by the artist's session, an agent key or a signed link gets no CORS headers.
+- **Evolution** (`takes.shared_at`, `takes.liner_note`): the artist opts each take in. A shared take is public only while its song is `Released`; `shared_at` is never backfilled, so nothing turns public on upgrade. Labels stay private; liner notes are public. The catalog lists `evolution` on a `Playable` track only when some non-primary take is shared.
+- **Friends** (`friends` table): artist-curated links to other Audetic sites, published in the manifest and catalog `friends`. Adding one reads its manifest from the Worker (`Studio.readManifest`: timeout, size cap, redirects followed to the final origin). A live site refuses friends, and redirect hops, on loopback or private-network hosts (`isPrivateNetworkUrl` in the contract); only a site itself served from such a host (local dev, `privateHostsAllowed`) accepts them, and tests run as `https://wrens.example`. `walkFriends` in the contract package is the two-hop walk Tapes Explore runs on the device; there is no central index.
+- `TAPES_URL` is optional. Unset means `DEFAULT_TAPES_URL`, and `off` hides the **+ Tapes** link.
+- Public addresses (the catalog's Tapes link, the manifest, the feed, song links) come from `linkOrigin` in `src/worker/requestOrigin.ts`: the artist's `SITE_DOMAIN` when set, else the request's origin. Friend checks ("that's your own site", "lists you") use `ownOrigins`, which holds both.
 
 ## Agent access
 

@@ -7,6 +7,7 @@ import { fileExtension, takeFileName } from '../shared/takeFile'
 import { isValidAudioLink } from './audioLinks'
 import { isArtist, requireArtist } from './auth'
 import { Env } from './env'
+import { publicCorsHeaders } from './openDoors'
 import { needsRepair, playableAudio, playbackMetadata } from './playableAudio'
 import { Store } from './store'
 import * as Studio from './studio'
@@ -298,23 +299,39 @@ const streamTake = Effect.gen(function* () {
 
   const linkStatus = yield* signedLinkStatus(params.takeId)
   const viewerIsArtist = linkStatus === 'Valid' || (yield* isArtist)
-  const isPublic =
-    song.status === 'Released' &&
-    Option.contains(song.maybePrimaryTakeId, take.id)
-  if (!viewerIsArtist && !isPublic) {
+  const visibility = Studio.takeVisibility(song, take)
+  if (!viewerIsArtist && !Studio.isPublic(visibility)) {
     return linkStatus === 'Invalid'
       ? jsonError(403, 'This audio link is invalid or has expired.')
       : jsonError(404, 'Take not found.')
   }
+  const isDownload = wantsDownload(request.url)
+  // NOTE: Evolution takes are for listening on the artist's terms: only the
+  // primary take may be saved as a file by the public.
+  if (!viewerIsArtist && isDownload && visibility === 'Evolution') {
+    return jsonError(
+      403,
+      'Takes shared in a song’s Evolution can be played, not downloaded.',
+    )
+  }
 
+  // NOTE: Only audio served to the public may be read by other sites (Open
+  // Doors). A take's bytes never change once stored and repaired, so a public
+  // primary take is cached for a day. An Evolution take is cached for an hour,
+  // since an artist is likelier to stop sharing one. Either way a take made
+  // private stops being served at once, though a listener's browser may keep
+  // its copy that long.
   const headers = new Headers({
     'content-type': take.mimeType,
     'accept-ranges': 'bytes',
     'cache-control': viewerIsArtist
       ? 'private, max-age=0'
-      : 'public, max-age=300',
+      : visibility === 'Primary'
+        ? 'public, max-age=86400'
+        : 'public, max-age=3600',
+    ...(viewerIsArtist ? {} : publicCorsHeaders),
   })
-  if (wantsDownload(request.url)) {
+  if (isDownload) {
     headers.set(
       'content-disposition',
       attachmentDisposition(
@@ -322,7 +339,9 @@ const streamTake = Effect.gen(function* () {
           {
             songTitle: song.title,
             takeNumber: take.number,
-            maybeLabel: take.maybeLabel,
+            // NOTE: Labels never leave the studio, so a fan's copy of the
+            // primary take is named without one.
+            maybeLabel: viewerIsArtist ? take.maybeLabel : Option.none(),
           },
           fileExtension(take.mimeType),
         ),

@@ -5,6 +5,11 @@ import { Html, HtmlBuilder } from 'foldkit/html'
 import { defineMessageUnion } from 'foldkit/message'
 import { modifyFields } from 'foldkit/struct'
 
+import {
+  collectEvolutionUrlFrom,
+  collectSongUrlFrom,
+} from '@audetic/open-doors'
+
 import { describeFailure, withApi } from '../api'
 import { linkIconView } from '../linkIcons'
 import { Track } from '../player'
@@ -17,8 +22,10 @@ import {
 } from '../shareLink'
 import {
   Catalog,
+  type EvolutionTake,
   type Profile,
   type ProfileLink,
+  type PublicFriend,
   PublicTrack,
   type PublicTrack as PublicTrackType,
   SongId,
@@ -26,10 +33,11 @@ import {
   type Viewer,
   findPublicTrack,
   formatDuration,
+  formatTakeNumber,
   publicTracks,
 } from '../shared/domain'
 import { linkDisplayName, linkPlatform } from '../shared/links'
-import { asyncView, indexLabel } from '../ui'
+import { asyncView, formatDate, indexLabel } from '../ui'
 
 // MODEL
 
@@ -43,6 +51,8 @@ export const Model = Schema.Struct({
   catalog: CatalogData.schema,
   maybeLinkedSongId: Schema.Option(SongId),
   maybeSongShare: Schema.Option(SongShare),
+  // The song whose Evolution strip is open, if any.
+  maybeOpenEvolution: Schema.Option(SongId),
 })
 export type Model = typeof Model.Type
 
@@ -55,6 +65,8 @@ export const Message = defineMessageUnion({
   FailedLoadCatalog: { reason: Schema.String },
   CompletedScrollToLinkedSong: {},
   ClickedShareSong: { songId: SongId, title: Schema.String },
+  ClickedToggleEvolution: { songId: SongId },
+  ClickedPlayEvolutionTake: { songId: SongId, takeId: TakeId },
   CompletedShareSongLink: { songId: SongId, outcome: ShareLinkOutcome },
   FailedShareSongLink: { songId: SongId, reason: Schema.String },
 })
@@ -116,6 +128,7 @@ export const init = (
     catalog: CatalogData.Loading(),
     maybeLinkedSongId,
     maybeSongShare: Option.none(),
+    maybeOpenEvolution: Option.none(),
   },
   commands: [LoadCatalog()],
 })
@@ -146,6 +159,30 @@ const playableQueue = (catalog: Catalog): ReadonlyArray<Track> => {
     ...toTracks(`${catalog.profile.name} · Single`, catalog.singles),
   ]
 }
+
+const evolutionOfTrack = (
+  track: PublicTrackType,
+): ReadonlyArray<EvolutionTake> =>
+  PublicTrack.match(track, {
+    Playable: ({ evolution }) => evolution,
+    ComingSoon: () => [],
+  })
+
+// A song's Evolution as a play queue, oldest take first.
+const evolutionQueue = (
+  catalog: Catalog,
+  songId: SongId,
+): ReadonlyArray<Track> =>
+  Option.match(findPublicTrack(catalog, songId), {
+    onNone: () => [],
+    onSome: track =>
+      Array.map(evolutionOfTrack(track), take => ({
+        takeId: take.takeId,
+        title: track.title,
+        detail: `${catalog.profile.name} · ${formatTakeNumber(take.number)} · Evolution`,
+        maybeDurationMs: take.maybeDurationMs,
+      })),
+  })
 
 const linkedTrack = (
   catalog: Catalog,
@@ -228,9 +265,13 @@ export const update = (model: Model, message: Message) =>
       })
       return Option.match(linkedTrack(catalog, model.maybeLinkedSongId), {
         onNone: () => ({ model: loaded }),
-        onSome: ({ songId }) => ({
-          model: loaded,
-          commands: [ScrollToLinkedSong({ songId })],
+        onSome: track => ({
+          model: Array.isReadonlyArrayNonEmpty(evolutionOfTrack(track))
+            ? modifyFields(loaded, {
+                maybeOpenEvolution: () => Option.some(track.songId),
+              })
+            : loaded,
+          commands: [ScrollToLinkedSong({ songId: track.songId })],
         }),
       })
     },
@@ -242,6 +283,33 @@ export const update = (model: Model, message: Message) =>
     }),
 
     CompletedScrollToLinkedSong: () => ({ model }),
+
+    ClickedToggleEvolution: ({ songId }) => ({
+      model: modifyFields(model, {
+        maybeOpenEvolution: maybeOpen =>
+          Option.contains(maybeOpen, songId)
+            ? Option.none()
+            : Option.some(songId),
+      }),
+    }),
+
+    ClickedPlayEvolutionTake: ({ songId, takeId }) =>
+      Option.match(AsyncData.getData(model.catalog), {
+        onNone: () => ({ model }),
+        onSome: catalog => {
+          const queue = evolutionQueue(catalog, songId)
+          return Option.match(
+            Array.findFirstIndex(queue, track => track.takeId === takeId),
+            {
+              onNone: () => ({ model }),
+              onSome: startIndex => ({
+                model,
+                outMessage: OutMessage.RequestedPlayback({ queue, startIndex }),
+              }),
+            },
+          )
+        },
+      }),
 
     ClickedShareSong: ({ songId, title }) =>
       Option.exists(
@@ -271,7 +339,130 @@ export const update = (model: Model, message: Message) =>
 interface TrackContext {
   readonly maybeLinkedSongId: Option.Option<SongId>
   readonly maybeSongShare: Option.Option<SongShare>
+  readonly maybeOpenEvolution: Option.Option<SongId>
+  readonly maybeCollectUrl: Option.Option<string>
 }
+
+export const evolutionStripId = (songId: SongId): string =>
+  `evolution-${songId}`
+
+const evolutionButtonView = (
+  songId: SongId,
+  title: string,
+  isOpen: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.button(
+    [
+      h.Type('button'),
+      h.Class(
+        `flex h-9 shrink-0 items-center rounded-md px-1.5 font-mono text-[10px] uppercase tracking-[0.15em] hover:text-signal ${isOpen ? 'text-signal' : 'text-ink-faint'}`,
+      ),
+      h.AriaExpanded(isOpen),
+      h.AriaControls(evolutionStripId(songId)),
+      h.AriaLabel(`Evolution of ${title}: hear how it grew`),
+      h.Title('Hear how this song grew'),
+      h.OnClick(Message.ClickedToggleEvolution({ songId })),
+    ],
+    ['Evo'],
+  )
+
+const evolutionTakeView = (
+  songId: SongId,
+  title: string,
+  take: EvolutionTake,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const takeName = formatTakeNumber(take.number)
+  return h.keyed('li')(
+    take.takeId,
+    [h.Class('flex flex-col gap-0.5 py-1.5')],
+    [
+      h.button(
+        [
+          h.Type('button'),
+          h.Class('group flex items-center gap-3 text-left'),
+          h.AriaLabel(`Play ${title}, ${takeName}`),
+          h.OnClick(
+            Message.ClickedPlayEvolutionTake({ songId, takeId: take.takeId }),
+          ),
+        ],
+        [
+          h.span(
+            [
+              h.Class(
+                `font-mono text-xs tracking-[0.15em] group-hover:text-signal ${take.isPrimary ? 'text-signal' : ''}`,
+              ),
+            ],
+            [`▶ ${takeName}${take.isPrimary ? ' ★' : ''}`],
+          ),
+          h.span(
+            [
+              h.Class(
+                'min-w-0 flex-1 truncate font-mono text-[10px] uppercase tracking-[0.15em] text-ink-faint',
+              ),
+            ],
+            [
+              `${formatDate(take.recordedAt)}${Option.match(take.maybeDurationMs, { onNone: () => '', onSome: duration => ` · ${formatDuration(duration)}` })}`,
+            ],
+          ),
+        ],
+      ),
+      Option.match(take.maybeLinerNote, {
+        onNone: () => h.empty,
+        onSome: note =>
+          h.p(
+            [h.Class('pl-7 text-sm text-ink-soft whitespace-pre-line')],
+            [note],
+          ),
+      }),
+    ],
+  )
+}
+
+const evolutionStripView = (
+  songId: SongId,
+  title: string,
+  takes: ReadonlyArray<EvolutionTake>,
+  maybeCollectUrl: Option.Option<string>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.div(
+    [
+      h.Id(evolutionStripId(songId)),
+      h.Class('mb-2 ml-9 border-l border-signal/40 pl-3'),
+    ],
+    [
+      h.div(
+        [
+          h.Class(
+            'flex items-center justify-between gap-3 py-1 text-[10px] uppercase tracking-[0.2em]',
+          ),
+        ],
+        [
+          h.span([h.Class('text-ink-faint')], ['Evolution · how it grew']),
+          Option.match(maybeCollectUrl, {
+            onNone: () => h.empty,
+            onSome: collectUrl =>
+              h.a(
+                [
+                  h.Href(collectEvolutionUrlFrom(collectUrl, songId)),
+                  h.Target('_blank'),
+                  h.Rel('noopener'),
+                  h.Class('text-ink-faint hover:text-signal'),
+                  h.Title('Collect this Evolution tape in Audetic Tapes'),
+                ],
+                ['+ Tape'],
+              ),
+          }),
+        ],
+      ),
+      h.ol(
+        [h.AriaLabel(`Takes of ${title}, oldest first`)],
+        Array.map(takes, take => evolutionTakeView(songId, title, take, h)),
+      ),
+    ],
+  )
 
 const shareOf = (context: TrackContext, songId: SongId): LinkShare =>
   Option.match(
@@ -328,9 +519,13 @@ const trackView = (
   h: HtmlBuilder<Message>,
 ): Html => {
   const isLinked = Option.contains(context.maybeLinkedSongId, track.songId)
+  const isEvolutionOpen = Option.contains(
+    context.maybeOpenEvolution,
+    track.songId,
+  )
   const share = shareOf(context, track.songId)
   return PublicTrack.match(track, {
-    Playable: ({ songId, takeId, title, maybeDurationMs }) =>
+    Playable: ({ songId, takeId, title, maybeDurationMs, evolution }) =>
       h.keyed('li')(
         songId,
         [h.Id(trackElementId(songId)), h.Class(trackRowClass(isLinked))],
@@ -378,10 +573,22 @@ const trackView = (
                   ),
                 ],
               ),
+              Array.isReadonlyArrayEmpty(evolution)
+                ? h.empty
+                : evolutionButtonView(songId, title, isEvolutionOpen, h),
               shareButtonView(songId, title, share, h),
             ],
           ),
           shareStatusView(share, h),
+          isEvolutionOpen && Array.isReadonlyArrayNonEmpty(evolution)
+            ? evolutionStripView(
+                songId,
+                title,
+                evolution,
+                context.maybeCollectUrl,
+                h,
+              )
+            : h.empty,
         ],
       ),
     ComingSoon: ({ songId, title }) =>
@@ -508,6 +715,105 @@ const fanCallView = (viewer: Viewer, h: HtmlBuilder<Message>): Html =>
         ['Become a fan →'],
       )
     : h.empty
+
+// NOTE: Sends the fan to Audetic Tapes to keep this artist (or, on a song's
+// link, that song) on their shelf. The artist can turn it off (TAPES_URL).
+const collectView = (
+  catalog: Catalog,
+  maybeLinkedSongId: Option.Option<SongId>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Option.match(catalog.maybeCollectUrl, {
+    onNone: () => h.empty,
+    onSome: siteCollectUrl => {
+      const maybeSongId = Option.map(
+        linkedTrack(catalog, maybeLinkedSongId),
+        track => track.songId,
+      )
+      return h.a(
+        [
+          h.Href(
+            Option.match(maybeSongId, {
+              onNone: () => siteCollectUrl,
+              onSome: songId => collectSongUrlFrom(siteCollectUrl, songId),
+            }),
+          ),
+          h.Target('_blank'),
+          h.Rel('noopener'),
+          h.Class('text-lcd-ink hover:text-signal'),
+          h.Title(
+            Option.isSome(maybeSongId)
+              ? 'Save this song in Audetic Tapes'
+              : 'Follow in Audetic Tapes',
+          ),
+        ],
+        ['+ Tapes'],
+      )
+    },
+  })
+
+// NOTE: The artist's webring: other Audetic sites they link to. They open in
+// a new tab so whatever is playing keeps playing. The address sits under the
+// name, since a workers.dev one can be as wide as a phone.
+const friendHost = (origin: string): string =>
+  URL.canParse(origin) ? new URL(origin).host : origin
+
+const friendsView = (
+  friends: ReadonlyArray<PublicFriend>,
+  h: HtmlBuilder<Message>,
+): Html =>
+  Array.match(friends, {
+    onEmpty: () => h.empty,
+    onNonEmpty: list =>
+      h.nav(
+        [h.Class('panel px-4 py-3'), h.AriaLabel('Friends')],
+        [
+          h.div(
+            [h.Class('flex items-baseline justify-between gap-3')],
+            [
+              h.h2([h.Class('font-medium tracking-tight')], ['Friends']),
+              h.span([h.Class('label')], ['More Audetic artists']),
+            ],
+          ),
+          h.ul(
+            [h.Class('divide-y divide-alu-dark')],
+            Array.map(list, friend =>
+              h.keyed('li')(
+                friend.origin,
+                [],
+                [
+                  h.a(
+                    [
+                      h.Href(friend.origin),
+                      h.Target('_blank'),
+                      h.Rel('noopener'),
+                      h.AriaLabel(
+                        `${friend.name} (${friendHost(friend.origin)})`,
+                      ),
+                      h.Class('group flex min-w-0 flex-col py-2'),
+                    ],
+                    [
+                      h.span(
+                        [h.Class('truncate group-hover:text-signal')],
+                        [friend.name],
+                      ),
+                      h.span(
+                        [
+                          h.Class(
+                            'truncate font-mono text-[10px] text-ink-faint',
+                          ),
+                        ],
+                        [`${friendHost(friend.origin)} ↗`],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+  })
 
 // A decorative level meter, like a recorder's display at rest. Bar heights
 // come from the artist's name, so each artist's page has its own shape and it
@@ -640,6 +946,8 @@ const catalogView = (
   const context: TrackContext = {
     maybeLinkedSongId: model.maybeLinkedSongId,
     maybeSongShare: model.maybeSongShare,
+    maybeOpenEvolution: model.maybeOpenEvolution,
+    maybeCollectUrl: catalog.maybeCollectUrl,
   }
   const isEmpty =
     Array.isReadonlyArrayEmpty(catalog.albums) &&
@@ -678,8 +986,19 @@ const catalogView = (
               ),
             ],
             [
-              h.span([h.Class('text-lcd-dim')], ['Now streaming']),
-              fanCallView(viewer, h),
+              // NOTE: The actions never wrap; on a narrow phone the label
+              // gives way to them.
+              h.span(
+                [h.Class('min-w-0 truncate text-lcd-dim')],
+                ['Now streaming'],
+              ),
+              h.div(
+                [h.Class('flex shrink-0 items-center gap-4 whitespace-nowrap')],
+                [
+                  collectView(catalog, model.maybeLinkedSongId, h),
+                  fanCallView(viewer, h),
+                ],
+              ),
             ],
           ),
           displayVisualView(catalog.profile, h),
@@ -744,6 +1063,7 @@ const catalogView = (
             ],
           ),
       aboutView(catalog.profile, h),
+      friendsView(catalog.friends, h),
       // DOCK: Play all stays in thumb reach while the list scrolls (sticky).
       // Once something plays, the player bar takes this spot with its own
       // transport, so the dock steps aside.

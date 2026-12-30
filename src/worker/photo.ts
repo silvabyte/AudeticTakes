@@ -64,6 +64,9 @@ const servePhoto = Effect.gen(function* () {
     'cache-control': 'public, max-age=31536000, immutable',
     'x-content-type-options': 'nosniff',
     etag: object.httpEtag,
+    // NOTE: Public, and published in the Open Doors catalog, so other apps
+    // may read it too. Never with credentials.
+    'access-control-allow-origin': '*',
   })
   return HttpServerResponse.raw(new Response(object.body, { headers }))
 }).pipe(

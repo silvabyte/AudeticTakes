@@ -8,6 +8,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- **Evolution:** let fans hear how a song grew. On a song's page, the new **Evolution** tab lists its takes. Switch on the ones you want to share, and add a liner note to any of them: "first idea, hummed on the ferry". Once the song is Released, fans see an **Evo** button next to it on your public page and can play the shared takes in order, ending with the main take. Fans can play shared takes but not download them, and they never see your take labels. Evolution is off until you switch a take on, and nothing plays publicly while the song is Private or a Teaser. Turn a take off again and new listeners can't play it. Someone who already played it may still hear it for up to an hour.
+- **Friends:** link to other Audetic artists you love. Under **Setup → Profile → Friends**, add another Audetic site by its address. Your friends are listed at the bottom of your public page, and fans exploring in Audetic Tapes can follow them from you to their friends' friends. When a friend lists you too, Setup shows **↔ Lists you**. Tap **↻ Check** to read their names again if they change, and **→ Explore** under **Their friends** to find artists your friends list, ready to add with one tap. If you use your own domain (`SITE_DOMAIN`), Audetic Tapes and your friends see that address. Friends need a public web address: your live app won't add `localhost` or a home-network address.
+- AI agents can manage both, with the new `share_take_in_evolution`, `set_take_liner_note`, `get_evolution`, `list_friends`, `add_friend`, `remove_friend`, `reorder_friends`, `check_friends` and `suggest_friends` tools.
+- Fans can follow you in podcast apps. Your app now has a podcast feed at `/feed.xml` with every released song. Paste your public page's address into a podcast app that lets you add a show by URL.
+- Fans can collect your music in Audetic Tapes, the new Audetic fan app. A **+ Tapes** link at the top of your public page lets fans follow you. On a song's link it saves that song. Your songs still stream from your own app, and Tapes never tells you, or anyone else, who follows you.
+- Apps such as Audetic Tapes can now read what your public page already shows: your name and tagline, your released songs and teasers, each released song's main take, any takes you share in an Evolution, and your friends. Private songs, all other takes, lyrics and your fan list stay private.
+- Every song you release now remembers the day it came out. Fans see new releases first in podcast apps and in Audetic Tapes. Songs you released before this update use the day you last changed them.
+
+### Changed
+
+- Released songs now play from a fan's browser cache for up to a day, which saves your Cloudflare free-plan requests. If you make a song private again, it stops playing for new listeners right away.
+- If you delete a released song's main take, the newest take you shared in its Evolution takes its place. If you haven't shared one, the song goes back to a Teaser, so a take you kept private never starts playing for fans. Before, the newest take always took over.
+
+### Fixed
+
+- When a fan downloads a released song, the file name no longer includes your private take label. It's named like `Night Drive - TK 03.wav`. You still get the label in your own downloads.
+- Making a song private now always sticks, even if you rename it or delete one of its takes at the same moment.
+- Deleting two takes of a song at the same moment no longer leaves the song without a main take, which hid a released song from your public page.
+- Link previews show dollar signs in names and titles as you typed them. Before, "Ca$$h" came out as "Ca$h".
+- The app still opens without a connection after your site has had a brief error. Before, the error page could be saved in place of the app.
+
+You don't need to change anything. To send the **+ Tapes** link to a different Tapes, or hide it, see `TAPES_URL` in the README.
+
 ## [0.4.1] - 2026-12-29
 
 ### Fixed

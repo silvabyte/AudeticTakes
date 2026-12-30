@@ -11,6 +11,7 @@ import {
   signIn,
   signOut,
 } from './auth'
+import { linkOrigin, ownOrigins } from './requestOrigin'
 import * as Studio from './studio'
 
 const SessionHandlers = HttpApiBuilder.group(AudeticApi, 'session', handlers =>
@@ -24,7 +25,7 @@ const SessionHandlers = HttpApiBuilder.group(AudeticApi, 'session', handlers =>
 )
 
 const PublicHandlers = HttpApiBuilder.group(AudeticApi, 'public', handlers =>
-  handlers.handle('catalog', () => Studio.catalog),
+  handlers.handle('catalog', () => Effect.flatMap(linkOrigin, Studio.catalog)),
 )
 
 const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
@@ -49,10 +50,7 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
       ),
     )
     .handle('updateTake', ({ params, payload }) =>
-      Effect.andThen(
-        requireArtist,
-        Studio.labelTake(params.takeId, payload.maybeLabel),
-      ),
+      Effect.andThen(requireArtist, Studio.updateTake(params.takeId, payload)),
     )
     .handle('deleteTake', ({ params }) =>
       Effect.andThen(requireArtist, Studio.deleteTake(params.takeId)),
@@ -78,7 +76,28 @@ const StudioHandlers = HttpApiBuilder.group(AudeticApi, 'studio', handlers =>
     .handle('updateRecorderSettings', ({ payload }) =>
       Effect.andThen(requireArtist, Studio.updateRecorderSettings(payload)),
     )
-    .handle('fans', () => Effect.andThen(requireArtist, Studio.listFans)),
+    .handle('fans', () => Effect.andThen(requireArtist, Studio.listFans))
+    .handle('friends', () => Effect.andThen(requireArtist, Studio.listFriends))
+    .handle('addFriend', ({ payload }) =>
+      Effect.andThen(
+        requireArtist,
+        Effect.flatMap(ownOrigins, origins =>
+          Studio.addFriend(payload.url, origins),
+        ),
+      ),
+    )
+    .handle('removeFriend', ({ query }) =>
+      Effect.andThen(requireArtist, Studio.removeFriend(query.origin)),
+    )
+    .handle('arrangeFriends', ({ payload }) =>
+      Effect.andThen(requireArtist, Studio.arrangeFriends(payload.origins)),
+    )
+    .handle('checkFriends', () =>
+      Effect.andThen(
+        requireArtist,
+        Effect.flatMap(ownOrigins, Studio.checkFriends),
+      ),
+    ),
 )
 
 const AgentKeysHandlers = HttpApiBuilder.group(

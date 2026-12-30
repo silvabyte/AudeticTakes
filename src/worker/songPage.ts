@@ -8,7 +8,7 @@
 // Links name the artist's own domain when SITE_DOMAIN is set.
 
 import { Effect, Option, Schema, String } from 'effect'
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
 
 import { songPagePath, songPagePrefix } from '../shared/api'
 import {
@@ -19,6 +19,7 @@ import {
 } from '../shared/domain'
 import { canonicalOrigin, siteDomainHostname } from '../shared/siteDomain'
 import { Env } from './env'
+import { requestOrigin } from './requestOrigin'
 import * as Studio from './studio'
 
 export interface PagePreview {
@@ -123,7 +124,9 @@ const previewTags = (preview: PagePreview, origin: string): string => {
 }
 
 // NOTE: The page's tags replace the app's own title and description, so a
-// preview never mixes the app's generic description with the artist's.
+// preview never mixes the app's generic description with the artist's. The
+// tags go in through a function, because `$$` and `$&` in a replacement
+// string are patterns: "Ca$$h" would come out as "Ca$h".
 export const withPreview = (
   html: string,
   preview: PagePreview,
@@ -132,14 +135,7 @@ export const withPreview = (
   html
     .replace(/\s*<title>[^<]*<\/title>/, '')
     .replace(/\s*<meta\s+name="description"[^>]*>/, '')
-    .replace('</head>', `  ${previewTags(preview, origin)}\n  </head>`)
-
-const requestOrigin = Effect.map(HttpServerRequest.HttpServerRequest, request =>
-  Option.match(HttpServerRequest.toURL(request), {
-    onNone: () => '',
-    onSome: url => url.origin,
-  }),
-)
+    .replace('</head>', () => `  ${previewTags(preview, origin)}\n  </head>`)
 
 const appShell = (origin: string) =>
   Effect.gen(function* () {
@@ -165,7 +161,7 @@ const servePage = (
       siteDomainHostname(env.SITE_DOMAIN),
     )
     const shell = yield* appShell(origin)
-    const maybePreview = yield* Studio.catalog.pipe(
+    const maybePreview = yield* Studio.catalog(linkOrigin).pipe(
       Effect.map(catalog => toPreview(catalog, linkOrigin)),
       Effect.catchCause(() => Effect.succeed(Option.none<PagePreview>())),
     )

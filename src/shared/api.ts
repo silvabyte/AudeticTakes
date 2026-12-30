@@ -9,6 +9,7 @@ import {
   Catalog,
   CreatedAgentKey,
   Fan,
+  Friend,
   Library,
   LyricVersion,
   MailingAddress,
@@ -84,8 +85,14 @@ export const SongChanges = Schema.Struct({
 })
 export type SongChanges = typeof SongChanges.Type
 
+// Each field is optional: only what is sent changes.
 export const TakeChanges = Schema.Struct({
-  maybeLabel: Schema.OptionFromNullOr(Schema.String),
+  maybeLabel: Schema.optionalKey(Schema.OptionFromNullOr(Schema.String)),
+  // Public text shown with the take in its song's Evolution.
+  maybeLinerNote: Schema.optionalKey(Schema.OptionFromNullOr(Schema.String)),
+  // Share the take in its song's Evolution, or stop sharing it. Fans hear it
+  // only while the song is Released.
+  isShared: Schema.optionalKey(Schema.Boolean),
 })
 export type TakeChanges = typeof TakeChanges.Type
 
@@ -107,6 +114,15 @@ export const ProfileDraft = Schema.Struct({
 export type ProfileDraft = typeof ProfileDraft.Type
 
 export const AgentKeyDraft = Schema.Struct({ name: Schema.String })
+
+// A friend to add: its address as the artist typed or pasted it.
+export const FriendDraft = Schema.Struct({ url: Schema.String })
+export type FriendDraft = typeof FriendDraft.Type
+
+export const FriendOrder = Schema.Struct({
+  origins: Schema.Array(Schema.String),
+})
+export type FriendOrder = typeof FriendOrder.Type
 export type AgentKeyDraft = typeof AgentKeyDraft.Type
 
 // GROUPS
@@ -181,7 +197,7 @@ export class StudioGroup extends HttpApiGroup.make('studio')
       params: { takeId: TakeId },
       payload: TakeChanges,
       success: Take,
-      error: [...ArtistOnly, NotFound],
+      error: [...ArtistOnly, NotFound, Invalid],
     }),
   )
   .add(
@@ -234,6 +250,38 @@ export class StudioGroup extends HttpApiGroup.make('studio')
   .add(
     HttpApiEndpoint.get('fans', '/fans', {
       success: Schema.Array(Fan),
+      error: ArtistOnly,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get('friends', '/friends', {
+      success: Schema.Array(Friend),
+      error: ArtistOnly,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post('addFriend', '/friends', {
+      payload: FriendDraft,
+      success: Friend,
+      error: [...ArtistOnly, Invalid, Conflict],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete('removeFriend', '/friends', {
+      query: { origin: Schema.String },
+      error: [...ArtistOnly, NotFound],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put('arrangeFriends', '/friends/order', {
+      payload: FriendOrder,
+      success: Schema.Array(Friend),
+      error: [...ArtistOnly, Invalid],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post('checkFriends', '/friends/check', {
+      success: Schema.Array(Friend),
       error: ArtistOnly,
     }),
   ) {}

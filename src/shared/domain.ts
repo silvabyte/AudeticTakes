@@ -1,4 +1,4 @@
-import { Array, Option, Schema } from 'effect'
+import { Array, Effect, Option, Schema } from 'effect'
 import { defineTaggedUnion } from 'foldkit/schema'
 
 // IDENTIFIERS
@@ -47,8 +47,16 @@ export const Take = Schema.Struct({
   sizeBytes: Schema.Number,
   maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
   createdAt: Schema.Number,
+  // When the artist shared this take in its song's Evolution. None means not
+  // shared, which is every take until the artist shares it.
+  maybeSharedAt: Schema.OptionFromNullOr(Schema.Number),
+  // Public text shown with the take in its song's Evolution. The label stays
+  // private.
+  maybeLinerNote: Schema.OptionFromNullOr(Schema.String),
 })
 export type Take = typeof Take.Type
+
+export const MAX_LINER_NOTE_LENGTH = 500
 
 // ALBUM
 
@@ -68,6 +76,9 @@ export const Song = Schema.Struct({
   maybeAlbumId: Schema.OptionFromNullOr(AlbumId),
   maybeTrackNumber: Schema.OptionFromNullOr(Schema.Number),
   maybePrimaryTakeId: Schema.OptionFromNullOr(TakeId),
+  // When the song last became Released (Unix epoch ms). Kept while it is
+  // pulled back, and replaced when it is released again.
+  maybeReleasedAt: Schema.OptionFromNullOr(Schema.Number),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
 })
@@ -118,13 +129,18 @@ export type ProfileLink = typeof ProfileLink.Type
 export const MAX_BIO_LENGTH = 1000
 
 // `maybePhotoUrl` is a path on this app's origin, a new one for every photo,
-// so the image can be cached for good.
+// so the image can be cached for good. The bio, links and photo are absent
+// from catalogs older than v0.4, which read as none.
 export const Profile = Schema.Struct({
   name: Schema.String,
   tagline: Schema.String,
-  bio: Schema.String,
-  links: Schema.Array(ProfileLink),
-  maybePhotoUrl: Schema.OptionFromNullOr(Schema.String),
+  bio: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
+  links: Schema.Array(ProfileLink).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
+  maybePhotoUrl: Schema.OptionFromNullOr(Schema.String).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
 })
 export type Profile = typeof Profile.Type
 
@@ -140,7 +156,47 @@ export const RecorderSettings = Schema.Struct({
 })
 export type RecorderSettings = typeof RecorderSettings.Type
 
+// FRIENDS
+// NOTE: Other Audetic sites the artist links to: a webring with no central
+// registry. Published in the Open Doors manifest and catalog, and shown on
+// the public page.
+
+export const MAX_FRIENDS = 50
+
+export const PublicFriend = Schema.Struct({
+  origin: Schema.String,
+  name: Schema.String,
+})
+export type PublicFriend = typeof PublicFriend.Type
+
+// What the artist sees in Setup.
+export const Friend = Schema.Struct({
+  origin: Schema.String,
+  name: Schema.String,
+  addedAt: Schema.Number,
+  // When the friend's manifest was last read.
+  maybeVerifiedAt: Schema.OptionFromNullOr(Schema.Number),
+  // Whether that manifest listed this site back.
+  listsBack: Schema.Boolean,
+})
+export type Friend = typeof Friend.Type
+
 // PUBLIC CATALOG
+// NOTE: The catalog is part of the Open Doors contract that Audetic Tapes and
+// other apps read (packages/open-doors). Only add fields; never rename or
+// remove one. src/worker/openDoors.test.ts checks it against the contract.
+
+// One take of a released song's Evolution, as the public sees it: never its
+// label, only its liner note.
+export const EvolutionTake = Schema.Struct({
+  takeId: TakeId,
+  number: Schema.Number,
+  recordedAt: Schema.Number,
+  maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
+  maybeLinerNote: Schema.OptionFromNullOr(Schema.String),
+  isPrimary: Schema.Boolean,
+})
+export type EvolutionTake = typeof EvolutionTake.Type
 
 export const PublicTrack = defineTaggedUnion({
   Playable: {
@@ -148,6 +204,12 @@ export const PublicTrack = defineTaggedUnion({
     takeId: TakeId,
     title: Schema.String,
     maybeDurationMs: Schema.OptionFromNullOr(Schema.Number),
+    maybeReleasedAt: Schema.OptionFromNullOr(Schema.Number),
+    // Oldest take first. Empty unless the artist shared takes besides the
+    // primary, and absent from sites older than v0.5.
+    evolution: Schema.Array(EvolutionTake).pipe(
+      Schema.withDecodingDefaultKey(Effect.succeed([])),
+    ),
   },
   ComingSoon: { songId: SongId, title: Schema.String },
 })
@@ -163,6 +225,13 @@ export const Catalog = Schema.Struct({
   profile: Profile,
   albums: Schema.Array(PublicAlbum),
   singles: Schema.Array(PublicTrack),
+  // Where fans collect this site in Audetic Tapes. None when the artist turned
+  // Collect links off.
+  maybeCollectUrl: Schema.OptionFromNullOr(Schema.String),
+  // Absent from sites older than v0.5.
+  friends: Schema.Array(PublicFriend).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
 })
 export type Catalog = typeof Catalog.Type
 

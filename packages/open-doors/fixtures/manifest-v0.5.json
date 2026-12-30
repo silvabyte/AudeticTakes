@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "name": "The Wrens",
+  "tagline": "Songs from the harbour",
+  "url": "https://wrens.example",
+  "catalog": "https://wrens.example/api/catalog",
+  "feed": "https://wrens.example/feed.xml",
+  "friends": [
+    { "origin": "https://mara.band", "name": "Mara" },
+    { "origin": "https://lowtide.workers.dev", "name": "Low Tide" }
+  ],
+  "evolution": true,
+  "software": { "name": "audetic-takes", "version": "0.5.0" }
+}

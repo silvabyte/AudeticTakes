@@ -1,8 +1,10 @@
 import { Option } from 'effect'
 import {
   Command,
+  change,
   click,
   expect,
+  expectOutMessage,
   given,
   role,
   scene,
@@ -15,9 +17,12 @@ import * as Deck from '../deck'
 import { type SongDetail, SongId, TakeId } from '../shared/domain'
 import {
   Message,
+  OutMessage,
   PrepareTakeFile,
+  SaveLinerNote,
   SaveTakeFile,
   ShareSongLink,
+  ShareTake,
   ShareTakeFile,
   init,
   update,
@@ -35,6 +40,7 @@ const detail: SongDetail = {
     maybeAlbumId: Option.none(),
     maybeTrackNumber: Option.none(),
     maybePrimaryTakeId: Option.some(takeId),
+    maybeReleasedAt: Option.none(),
     createdAt: 1_000,
     updatedAt: 1_000,
   },
@@ -49,6 +55,8 @@ const detail: SongDetail = {
       sizeBytes: 4_000,
       maybeDurationMs: Option.some(60_000),
       createdAt: 1_000,
+      maybeSharedAt: Option.none(),
+      maybeLinerNote: Option.none(),
     },
   ],
   lyricVersions: [],
@@ -183,6 +191,194 @@ describe('song page share link', () => {
           'Couldn’t copy the link. Here it is: https://example.com/listen/song-1',
         ),
       ).toExist(),
+    )
+  })
+})
+
+// EVOLUTION
+
+const firstTakeId = TakeId.make('take-1')
+
+const firstTake = {
+  ...detail.takes[0]!,
+  id: firstTakeId,
+  number: 1,
+  maybeLabel: Option.some('vox are flat'),
+  maybeDurationMs: Option.some(95_000),
+}
+
+const sharedFirstTake = { ...firstTake, maybeSharedAt: Option.some(2_000) }
+
+const withTakes = (
+  status: SongDetail['song']['status'],
+  takes: SongDetail['takes'],
+) =>
+  update(
+    { ...init(songId).model, tab: 'Evolution' },
+    Message.SucceededLoadSong({
+      detail: {
+        ...detail,
+        song: { ...detail.song, status },
+        takes,
+      },
+    }),
+  ).model
+
+describe('song page Evolution', () => {
+  test('is off until the artist shares a take', () => {
+    scene(
+      { update, view: songView },
+      given(withTakes('Released', [firstTake, detail.takes[0]!])),
+      expect(role('tab', { name: 'Evolution off' })).toExist(),
+      expect(text('Evolution is off')).toExist(),
+      expect(role('switch', { name: 'Share TK 01 in Evolution' })).toHaveAttr(
+        'aria-checked',
+        'false',
+      ),
+      expect(role('switch', { name: 'Share TK 03 in Evolution' })).toBeAbsent(),
+      expect(text('★ Primary')).toExist(),
+      expect(role('button', { name: '▶ Play Evolution' })).toBeAbsent(),
+    )
+  })
+
+  test('sharing a take of a private song previews what fans will hear', () => {
+    scene(
+      { update, view: songView },
+      given(withTakes('Private', [firstTake, detail.takes[0]!])),
+      click(role('switch', { name: 'Share TK 01 in Evolution' })),
+      Command.resolve(
+        ShareTake,
+        Message.SucceededUpdateTake({ take: sharedFirstTake }),
+      ),
+      expect(role('tab', { name: 'Evolution 2' })).toExist(),
+      expect(text('Fans will hear')).toExist(),
+      expect(text('○ Not yet')).toExist(),
+      expect(
+        text(
+          'Nothing is public until the song is Released. It is Private now.',
+        ),
+      ).toExist(),
+      expect(
+        role('list', { name: 'Fans hear these takes, in this order' }),
+      ).toContainText('TK 01→TK 03 ★'),
+      expect(role('switch', { name: 'Share TK 01 in Evolution' })).toHaveAttr(
+        'aria-checked',
+        'true',
+      ),
+    )
+  })
+
+  test('a shared take gets a public liner note; its label stays private', () => {
+    scene(
+      { update, view: songView },
+      given(withTakes('Released', [sharedFirstTake, detail.takes[0]!])),
+      expect(text('Fans hear')).toExist(),
+      expect(text('● Live')).toExist(),
+      expect(text(' · vox are flat (private)')).toExist(),
+      change(
+        role('textbox', { name: 'Liner note for TK 01, shown to fans' }),
+        'Voice memo on the ferry',
+      ),
+      Command.resolve(
+        SaveLinerNote,
+        Message.SucceededUpdateTake({
+          take: {
+            ...sharedFirstTake,
+            maybeLinerNote: Option.some('Voice memo on the ferry'),
+          },
+        }),
+      ),
+      expect(
+        role('textbox', { name: 'Liner note for TK 01, shown to fans' }),
+      ).toHaveValue('Voice memo on the ferry'),
+    )
+  })
+
+  test('the dock plays the Evolution, oldest take first', () => {
+    scene(
+      { update, view: songView },
+      given(withTakes('Released', [sharedFirstTake, detail.takes[0]!])),
+      click(role('button', { name: '▶ Play Evolution' })),
+      expectOutMessage(
+        OutMessage.RequestedPlayback({
+          queue: [
+            {
+              takeId: firstTakeId,
+              title: 'Night Drive',
+              detail: 'TK 01 · vox are flat',
+              maybeDurationMs: Option.some(95_000),
+            },
+            {
+              takeId,
+              title: 'Night Drive',
+              detail: 'TK 03 · Primary',
+              maybeDurationMs: Option.some(60_000),
+            },
+          ],
+          startIndex: 0,
+        }),
+      ),
+    )
+  })
+
+  test('a failed share says why and changes nothing', () => {
+    scene(
+      { update, view: songView },
+      given(withTakes('Released', [firstTake, detail.takes[0]!])),
+      click(role('switch', { name: 'Share TK 01 in Evolution' })),
+      Command.resolve(
+        ShareTake,
+        Message.FailedAction({ reason: 'No connection.' }),
+      ),
+      expect(text('No connection.')).toExist(),
+      expect(role('switch', { name: 'Share TK 01 in Evolution' })).toHaveAttr(
+        'aria-checked',
+        'false',
+      ),
+    )
+  })
+})
+
+// DELETING A TAKE
+
+describe('deleting the primary take', () => {
+  const onTakes = (
+    status: SongDetail['song']['status'],
+    takes: SongDetail['takes'],
+  ) =>
+    update(
+      init(songId).model,
+      Message.SucceededLoadSong({
+        detail: { ...detail, song: { ...detail.song, status }, takes },
+      }),
+    ).model
+
+  const confirmDeleting = (model: ReturnType<typeof onTakes>, prompt: string) =>
+    scene(
+      { update, view: songView },
+      given(model),
+      click(role('button', { name: 'Delete TK 03' })),
+      expect(text(prompt)).toExist(),
+    )
+
+  test('of a released song names the shared take that replaces it', () => {
+    confirmDeleting(
+      onTakes('Released', [sharedFirstTake, detail.takes[0]!]),
+      'Delete TK 03? The audio is removed for good. TK 01 becomes primary.',
+    )
+  })
+
+  test('of a released song with nothing shared makes it a Teaser', () => {
+    confirmDeleting(
+      onTakes('Released', [firstTake, detail.takes[0]!]),
+      'Delete TK 03? The audio is removed for good. The song goes back to a Teaser.',
+    )
+  })
+
+  test('of a private song promotes the newest take', () => {
+    confirmDeleting(
+      onTakes('Private', [firstTake, detail.takes[0]!]),
+      'Delete TK 03? The audio is removed for good. TK 01 becomes primary.',
     )
   })
 })

@@ -61,6 +61,9 @@ export default Alchemy.Stack(
         ),
         ARTIST_USERNAME: Config.String('ARTIST_USERNAME'),
         ARTIST_PASSWORD: Config.Redacted('ARTIST_PASSWORD'),
+        // Where the public page's Collect links send fans: Mat's Audetic
+        // Tapes unless set. `off` hides them.
+        TAPES_URL: Config.String('TAPES_URL').pipe(Config.withDefault('')),
         SITE_DOMAIN: siteDomain ?? '',
       },
       // NOTE: No `domain` here, on purpose: Alchemy then leaves the Worker's

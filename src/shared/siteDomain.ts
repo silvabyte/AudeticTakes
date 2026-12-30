@@ -56,13 +56,22 @@ export const canonicalOrigin = (
 
 // The paths the Worker sees before static assets are tried (Cloudflare's
 // run_worker_first). `/` is the public page and /listen/* a song's page,
-// which get link preview tags. With a domain set, every page load but the
-// built assets reaches the Worker, so www can redirect.
+// which get link preview tags; the manifest and the feed are Open Doors that
+// other apps read (../worker/openDoors.ts). With a domain set, every page
+// load but the built assets reaches the Worker, so www can redirect.
 // NOTE: Cloudflare refuses a rule that another rule already covers, such as
 // `/` next to `/*`.
 export const workerFirstRoutes = (
   siteHostname: string | null,
 ): ReadonlyArray<string> =>
   siteHostname === null
-    ? ['/', '/api/*', '/mcp', '/llms.txt', '/listen/*']
+    ? [
+        '/',
+        '/api/*',
+        '/mcp',
+        '/llms.txt',
+        '/listen/*',
+        '/.well-known/audetic.json',
+        '/feed.xml',
+      ]
     : ['/*', '!/assets/*']

@@ -14,7 +14,7 @@ import { makeHandler } from './index'
 import { PLAYBACK_METADATA_KEY } from './playableAudio'
 import { Store } from './store'
 import * as Studio from './studio'
-import { fakeD1, fakeR2 } from './testDoubles'
+import { fakeD1, fakeR2 } from './testWorker'
 
 // SETUP
 

@@ -10,6 +10,7 @@ import {
   DEFAULT_COUNT_IN_SECONDS,
   Fan,
   FanId,
+  type Friend,
   LyricVersion,
   LyricVersionId,
   MailingAddress,
@@ -24,6 +25,7 @@ import {
   TakeId,
   TakeSource,
 } from '../shared/domain'
+import { songAfterTakeDeleted } from '../shared/visibility'
 import { Env } from './env'
 
 // ROWS
@@ -35,6 +37,7 @@ interface SongRow {
   readonly album_id: string | null
   readonly track_number: number | null
   readonly primary_take_id: string | null
+  readonly released_at: number | null
   readonly created_at: number
   readonly updated_at: number
 }
@@ -50,6 +53,17 @@ interface TakeRow {
   readonly duration_ms: number | null
   readonly audio_key: string
   readonly created_at: number
+  readonly shared_at: number | null
+  readonly liner_note: string | null
+}
+
+interface FriendRow {
+  readonly origin: string
+  readonly name: string
+  readonly position: number
+  readonly added_at: number
+  readonly verified_at: number | null
+  readonly lists_back: number
 }
 
 interface AlbumRow {
@@ -116,6 +130,7 @@ const toSong = (row: SongRow): Song => ({
     Option.fromNullOr(row.primary_take_id),
     TakeId.make,
   ),
+  maybeReleasedAt: Option.fromNullOr(row.released_at),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 })
@@ -130,6 +145,16 @@ const toTake = (row: TakeRow): Take => ({
   sizeBytes: row.size_bytes,
   maybeDurationMs: Option.fromNullOr(row.duration_ms),
   createdAt: row.created_at,
+  maybeSharedAt: Option.fromNullOr(row.shared_at),
+  maybeLinerNote: Option.fromNullOr(row.liner_note),
+})
+
+const toFriend = (row: FriendRow): Friend => ({
+  origin: row.origin,
+  name: row.name,
+  addedAt: row.added_at,
+  maybeVerifiedAt: Option.fromNullOr(row.verified_at),
+  listsBack: row.lists_back === 1,
 })
 
 const toAlbum = (row: AlbumRow): Album => ({
@@ -223,6 +248,16 @@ export interface NewAgentKey {
   readonly name: string
   readonly prefix: string
   readonly tokenHash: string
+}
+
+export interface FriendRecheck extends FriendCheck {
+  readonly origin: string
+}
+
+export interface FriendCheck {
+  readonly name: string
+  readonly verifiedAt: number
+  readonly listsBack: boolean
 }
 
 export interface StoredTake {
@@ -348,13 +383,24 @@ const make = Effect.gen(function* () {
         },
       )
 
+      // NOTE: Only what was sent is written. Writing back the status read
+      // above could undo a change made meanwhile, and make public a song the
+      // artist just took private.
+      const status = patch.status ?? null
       const rows = yield* sql<SongRow>`
         UPDATE songs SET
-          title = ${patch.title ?? current.title},
-          status = ${patch.status ?? current.status},
+          title = COALESCE(${patch.title ?? null}, title),
+          released_at = CASE
+            WHEN ${status} = 'Released' AND status <> 'Released' THEN ${now}
+            ELSE released_at
+          END,
+          status = COALESCE(${status}, status),
           album_id = ${albumChange.albumId},
           track_number = ${albumChange.trackNumber},
-          primary_take_id = ${patch.primaryTakeId ?? Option.getOrNull(current.maybePrimaryTakeId)},
+          primary_take_id = COALESCE(
+            (SELECT id FROM takes WHERE id = ${patch.primaryTakeId ?? null} AND song_id = ${songId}),
+            primary_take_id
+          ),
           updated_at = ${now}
         WHERE id = ${songId}
         RETURNING *
@@ -441,6 +487,35 @@ const make = Effect.gen(function* () {
       Effect.map(rows => Option.map(Array.head(rows), toTake)),
     )
 
+  // NOTE: Sharing a take that is already shared keeps its share time, so
+  // `maybeSharedAt` says since when it has been public. Unsharing clears it.
+  const shareTake = (takeId: TakeId, isShared: boolean) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* (
+        isShared
+          ? sql<TakeRow>`
+              UPDATE takes SET shared_at = COALESCE(shared_at, ${now})
+              WHERE id = ${takeId} RETURNING *
+            `
+          : sql<TakeRow>`
+              UPDATE takes SET shared_at = NULL WHERE id = ${takeId} RETURNING *
+            `
+      ).pipe(orDie)
+      return Option.map(Array.head(rows), toTake)
+    })
+
+  const setLinerNote = (
+    takeId: TakeId,
+    maybeLinerNote: Option.Option<string>,
+  ) =>
+    sql<TakeRow>`
+      UPDATE takes SET liner_note = ${Option.getOrNull(maybeLinerNote)} WHERE id = ${takeId} RETURNING *
+    `.pipe(
+      orDie,
+      Effect.map(rows => Option.map(Array.head(rows), toTake)),
+    )
+
   // After a take's audio is rewritten in place (see playableAudio.ts). A
   // duration already on record is kept.
   const replaceTakeAudio = (
@@ -455,20 +530,64 @@ const make = Effect.gen(function* () {
       WHERE id = ${takeId}
     `.pipe(orDie, Effect.asVoid)
 
-  const deleteTake = (takeId: TakeId) =>
+  // Moves a song off a primary take that is about to be deleted. What it
+  // becomes is decided from what was just read, so it is written only while
+  // that still holds: if the artist changed the status, the primary or what is
+  // shared in between, it is decided again.
+  const moveOffTake = (songId: SongId, takeId: TakeId): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const maybeSong = Option.filter(yield* findSong(songId), song =>
+        Option.contains(song.maybePrimaryTakeId, takeId),
+      )
+      if (Option.isNone(maybeSong)) {
+        return
+      }
+      const song = maybeSong.value
+      const next = songAfterTakeDeleted(
+        song,
+        yield* takesForSong(songId),
+        takeId,
+      )
+      const nextTakeId = Option.getOrNull(next.maybePrimaryTakeId)
+      const moved = yield* sql<{ readonly id: string }>`
+        UPDATE songs SET
+          status = ${next.status},
+          primary_take_id = ${nextTakeId}
+        WHERE id = ${songId}
+          AND status = ${song.status}
+          AND primary_take_id = ${takeId}
+          AND (${nextTakeId} IS NULL OR EXISTS (
+            SELECT 1 FROM takes WHERE id = ${nextTakeId}
+              AND (${next.status} <> 'Released' OR shared_at IS NOT NULL)
+          ))
+        RETURNING id
+      `.pipe(orDie)
+      if (Array.isReadonlyArrayEmpty(moved)) {
+        yield* moveOffTake(songId, takeId)
+      }
+    })
+
+  const deleteTake = (takeId: TakeId): Effect.Effect<boolean> =>
     Effect.gen(function* () {
       const maybeStored = yield* findTake(takeId)
       if (Option.isNone(maybeStored)) {
         return false
       }
       const { song, audioKey } = maybeStored.value
-      yield* sql`DELETE FROM takes WHERE id = ${takeId}`.pipe(orDie)
-      if (Option.contains(song.maybePrimaryTakeId, takeId)) {
-        yield* sql`
-          UPDATE songs SET primary_take_id = (
-            SELECT id FROM takes WHERE song_id = ${song.id} ORDER BY number DESC LIMIT 1
-          ) WHERE id = ${song.id}
-        `.pipe(orDie)
+      // The song moves off the take before the take goes, so a released song
+      // never points at a deleted or private primary. If the take became
+      // primary in between (another take was deleted at the same moment, or
+      // the artist chose it), the song moves off it again first.
+      yield* moveOffTake(song.id, takeId)
+      const deleted = yield* sql<{ readonly id: string }>`
+        DELETE FROM takes WHERE id = ${takeId}
+          AND NOT EXISTS (
+            SELECT 1 FROM songs WHERE id = ${song.id} AND primary_take_id = ${takeId}
+          )
+        RETURNING id
+      `.pipe(orDie)
+      if (Array.isReadonlyArrayEmpty(deleted)) {
+        return yield* deleteTake(takeId)
       }
       yield* touchSong(song.id)
       yield* Effect.promise(() => env.AUDIO.delete(audioKey))
@@ -717,6 +836,64 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     )
 
+  const listFriends =
+    sql<FriendRow>`SELECT * FROM friends ORDER BY position ASC, added_at ASC`.pipe(
+      orDie,
+      Effect.map(Array.map(toFriend)),
+    )
+
+  // Adds the friend at the end of the list, or returns None when it is
+  // already listed or the list already holds `max`. Both are checked in the
+  // one statement, so two adds at once can't slip past either.
+  const addFriend = (origin: string, check: FriendCheck, max: number) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const rows = yield* sql<FriendRow>`
+        INSERT INTO friends (origin, name, position, added_at, verified_at, lists_back)
+        SELECT
+          ${origin},
+          ${check.name},
+          (SELECT COALESCE(MAX(position), 0) + 1 FROM friends),
+          ${now},
+          ${check.verifiedAt},
+          ${check.listsBack ? 1 : 0}
+        WHERE (SELECT COUNT(*) FROM friends) < ${max}
+        ON CONFLICT (origin) DO NOTHING
+        RETURNING *
+      `.pipe(orDie)
+      return Option.map(Array.head(rows), toFriend)
+    })
+
+  // One statement for every friend: D1 allows 50 queries per request on
+  // Cloudflare's free plan, which a full list would pass one by one.
+  const recordFriendChecks = (checks: ReadonlyArray<FriendRecheck>) =>
+    sql`
+      UPDATE friends SET
+        name = json_extract(checked.value, '$.name'),
+        verified_at = json_extract(checked.value, '$.verifiedAt'),
+        lists_back = json_extract(checked.value, '$.listsBack')
+      FROM json_each(${JSON.stringify(checks)}) AS checked
+      WHERE friends.origin = json_extract(checked.value, '$.origin')
+    `.pipe(orDie, Effect.asVoid)
+
+  const removeFriend = (origin: string) =>
+    sql<{ readonly origin: string }>`
+      DELETE FROM friends WHERE origin = ${origin} RETURNING origin
+    `.pipe(orDie, Effect.map(Array.isReadonlyArrayNonEmpty))
+
+  // `origins` lists every friend once, in the new order. One statement,
+  // so the list is never left half reordered.
+  const arrangeFriends = (origins: ReadonlyArray<string>) => {
+    const order = JSON.stringify(origins)
+    return sql`
+      UPDATE friends SET position = (
+        SELECT CAST(key AS INTEGER) + 1 FROM json_each(${order})
+        WHERE value = friends.origin
+      )
+      WHERE origin IN (SELECT value FROM json_each(${order}))
+    `.pipe(orDie, Effect.asVoid)
+  }
+
   // Returns the stored value for `key`, storing `makeInitial()` first when
   // there is none. Concurrent first calls agree on whichever value won.
   const settingOrInit = (key: string, makeInitial: () => string) =>
@@ -750,6 +927,8 @@ const make = Effect.gen(function* () {
     addTake,
     findTake,
     labelTake,
+    shareTake,
+    setLinerNote,
     replaceTakeAudio,
     deleteTake,
     lyricVersions,
@@ -777,6 +956,11 @@ const make = Effect.gen(function* () {
     deleteAgentKey,
     findAgentKeyByHash,
     touchAgentKey,
+    listFriends,
+    addFriend,
+    recordFriendChecks,
+    removeFriend,
+    arrangeFriends,
     settingOrInit,
   }
 })

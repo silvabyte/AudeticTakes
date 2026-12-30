@@ -1,9 +1,11 @@
 // Documents for AI agents, built for the origin they were requested from:
 // the OpenAPI description of the JSON API and /llms.txt.
 
-import { Effect, Layer, Option } from 'effect'
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
+import { Effect, Layer } from 'effect'
+import { HttpRouter, HttpServerResponse } from 'effect/http'
 import { OpenApi } from 'effect/http-api'
+
+import { catalogPath, feedPath, manifestPath } from '@audetic/open-doors'
 
 import {
   AudeticApi,
@@ -18,6 +20,7 @@ import {
   takeUploadPath,
 } from '../shared/api'
 import { SESSION_COOKIE } from './auth'
+import { requestOrigin } from './requestOrigin'
 import { MAX_UPLOAD_BYTES } from './studio'
 
 const MAX_UPLOAD_MB = MAX_UPLOAD_BYTES / 1024 / 1024
@@ -118,7 +121,7 @@ const audioPaths = {
       operationId: 'audio.takeAudio',
       summary: "Stream a take's audio",
       description:
-        'Returns the audio bytes with HTTP range support (206 for Range requests). The artist can fetch any take; the public only the primary take of a Released song. A signed link from the MCP tool get_take_audio_link (`expires` and `signature` query parameters) works without credentials until it expires. Add `download` to the query to get the file as an attachment named "Song Title - TK 03 (label).ext". The bytes are always the take\'s original format.',
+        'Returns the audio bytes with HTTP range support (206 for Range requests). The artist can fetch any take; the public only the primary take of a Released song, or a take the artist shared in its Evolution, which any site may also read cross-origin (CORS). Evolution takes are stream-only: the public gets 403 for `download`. A signed link from the MCP tool get_take_audio_link (`expires` and `signature` query parameters) works without credentials until it expires. Add `download` to the query to get the file as an attachment named "Song Title - TK 03 (label).ext". The bytes are always the take\'s original format.',
       security: [...ARTIST_SECURITY, {}],
       parameters: [
         takeIdParameter,
@@ -135,9 +138,56 @@ const audioPaths = {
       responses: {
         '200': { description: 'The whole file.' },
         '206': { description: 'The requested byte range.' },
-        '403': { description: 'The signed link is invalid or expired.' },
+        '403': {
+          description:
+            'The signed link is invalid or expired, or a public download of an Evolution take.',
+        },
         '404': { description: 'No such take, or not visible to you.' },
       },
+    },
+  },
+  '/listen/{songId}/audio': {
+    get: {
+      tags: ['openDoors'],
+      operationId: 'openDoors.songAudio',
+      summary: "A released song's audio",
+      description:
+        "Redirects (302) to the audio of the song's current primary take. Public and readable from any site. 404 unless the song is Released.",
+      security: [],
+      parameters: [
+        {
+          name: 'songId',
+          in: 'path',
+          required: true,
+          schema: { type: 'string' },
+        },
+      ],
+      responses: {
+        '302': { description: "Location is the primary take's audio URL." },
+        '404': { description: 'No such song, or it is not released.' },
+      },
+    },
+  },
+  [feedPath]: {
+    get: {
+      tags: ['openDoors'],
+      operationId: 'openDoors.feed',
+      summary: 'Podcast feed of released songs',
+      description:
+        'RSS 2.0 with the Podcasting 2.0 namespace (podcast:medium music). One item per released song; the enclosure is its primary take.',
+      security: [],
+      responses: { '200': { description: 'application/rss+xml' } },
+    },
+  },
+  [manifestPath]: {
+    get: {
+      tags: ['openDoors'],
+      operationId: 'openDoors.manifest',
+      summary: 'Open Doors manifest',
+      description:
+        'What this site is and where its public reads are: name, tagline, catalog and feed URLs, friends, software and version. Read by Audetic Tapes and other apps.',
+      security: [],
+      responses: { '200': { description: 'application/json' } },
     },
   },
 }
@@ -266,7 +316,7 @@ export const openApiDocument = (origin: string) => {
 
 export const llmsTxt = (origin: string) => `# Audetic Takes
 
-> One artist's (or band's) song workshop and public music page. An agent with an agent key acts as the artist: it can manage songs, takes (audio recordings), versioned lyrics, albums, release status, the public profile (bio, links, photo), and read and export the fan list.
+> One artist's (or band's) song workshop and public music page. An agent with an agent key acts as the artist: it can manage songs, takes (audio recordings), versioned lyrics, albums, release status, each song's Evolution, the public profile (bio, links, photo), friends, and read and export the fan list.
 
 ## Connect
 
@@ -281,8 +331,10 @@ export const llmsTxt = (origin: string) => `# Audetic Takes
 - Lyrics: versioned. Saving adds a new version with the complete text; history is kept.
 - Album: an ordered set of songs. Songs on no album are singles.
 - Release status: Private (artist only), Shadow (listed publicly as "coming soon", not playable), Released (public can play the primary take).
+- Evolution: the takes of a Released song the artist chose to share so fans can hear how it grew, oldest first, with the primary take marked. Off until the artist shares a take (MCP share_take_in_evolution, or PATCH /api/takes/<takeId> with \`isShared\`). Each take can carry a public liner note of up to 500 characters (set_take_liner_note, or \`maybeLinerNote\`). Take labels stay private. get_evolution shows what fans hear, or will hear once the song is Released.
 - Profile: what the public page says about the artist: name, one-line tagline, a short bio, links elsewhere (socials, streaming, shop, booking email; each shows its platform's icon, read from the URL) and one band photo, which is also the preview image for shared links.
 - Fans: people who signed up publicly. Their contact details are private.
+- Friends: other Audetic sites the artist links to (up to 50, in the artist's order), listed on the public page and in the manifest. MCP tools list_friends, add_friend, remove_friend and reorder_friends manage them (or \`/api/friends\`). Adding one reads its manifest, so the address must be a live Audetic site on a public address (localhost and private-network addresses are refused). \`listsBack\` says whether the friend lists this site too; check_friends refreshes names and listings. suggest_friends finds sites the friends list that this site doesn't, most-listed first.
 - Recorder settings: the count-in, a silent countdown in seconds (0 to 10, default 3) before the app's recorder starts a take.
 
 ## Audio
@@ -304,14 +356,18 @@ export const llmsTxt = (origin: string) => `# Audetic Takes
 
 - Public page: ${origin}/ shows the profile and lists every Released and Shadow song, with link preview tags (name, tagline, photo).
 - Song link: \`${origin}${songPagePrefix}<songId>\` opens the public page on one song, ready to play, with link preview tags (title, artist) for messages and social apps. Released songs with a primary take can be played there; Shadow songs show as coming soon; Private songs are not shown and their link names nothing. The MCP tool get_song_link returns a song's link and what it shows.
-`
 
-const requestOrigin = Effect.map(HttpServerRequest.HttpServerRequest, request =>
-  Option.getOrElse(
-    Option.map(HttpServerRequest.toURL(request), url => url.origin),
-    () => '',
-  ),
-)
+## Open Doors
+
+Public reads any site or app may make, cross-origin (\`Access-Control-Allow-Origin: *\`, never with credentials). Audetic Tapes, the fan app, uses them to let fans follow the artist and collect songs; audio always streams from this site.
+
+- Manifest: \`${origin}${manifestPath}\` names the site, links its catalog and feed, lists its friends, and says (\`evolution\`) whether any song has an Evolution.
+- Catalog: \`${origin}${catalogPath}\` is what the public page shows (the MCP tool get_public_catalog returns the same). Released songs carry \`maybeReleasedAt\` and \`evolution\` (empty unless the artist shared earlier takes). The catalog also lists \`friends\`. \`maybeCollectUrl\` is the link that collects this site in Audetic Tapes.
+- Feed: \`${origin}${feedPath}\` is a podcast feed of released songs, for podcast apps.
+- A released song's audio: \`${origin}${songPagePrefix}<songId>/audio\` redirects to its current primary take.
+- Only the primary take of a Released song and the takes shared in its Evolution are public; Evolution takes stream but cannot be downloaded. Every other take, and every take of a Private or Shadow song, answers 404.
+- Friends form a webring with no central index: read a friend's manifest to find its friends. Audetic Tapes walks it two hops deep.
+`
 
 export const AgentDocRoutes = Layer.mergeAll(
   HttpRouter.add(

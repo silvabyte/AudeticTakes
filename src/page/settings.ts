@@ -7,6 +7,7 @@ import { modifyFields } from 'foldkit/struct'
 
 import { describeFailure, uploadProfilePhoto, withApi } from '../api'
 import { appVersion, changelogUrl } from '../appVersion'
+import { exploreFrom } from '../friendSuggestions'
 import { linkIconView } from '../linkIcons'
 import { resizePhoto } from '../photoResize'
 import { streamRouter } from '../route'
@@ -19,11 +20,14 @@ import {
 import { ProfileDraft, fansCsvPath } from '../shared/api'
 import {
   Fan,
+  Friend,
   MAX_BIO_LENGTH,
   MAX_COUNT_IN_SECONDS,
+  MAX_FRIENDS,
   Profile,
   RecorderSettings,
 } from '../shared/domain'
+import { FriendSuggestion } from '../shared/friendSuggestions'
 import {
   type LinkPlatform,
   MAX_LINKS,
@@ -32,12 +36,38 @@ import {
   linkPlatformName,
   normalizeLinkUrl,
 } from '../shared/links'
-import { asyncView, formatDate } from '../ui'
+import { asyncView, formatDate, formatDateTime } from '../ui'
 import * as AgentAccess from './agentAccess'
 
 // MODEL
 
 const FansData = AsyncData.Schema(Schema.Array(Fan), Schema.String)
+const FriendsData = AsyncData.Schema(Schema.Array(Friend), Schema.String)
+
+// What the friends panel is doing. One action at a time: each answer
+// replaces the whole list.
+export const FriendWork = defineTaggedUnion({
+  Idle: {},
+  Adding: {},
+  Saving: {},
+  Checking: {},
+  Failed: { reason: Schema.String },
+})
+export type FriendWork = typeof FriendWork.Type
+
+// Sites the artist's friends list, found on request (../friendSuggestions.ts).
+export const FriendExploration = defineTaggedUnion({
+  NotStarted: {},
+  Exploring: {},
+  Explored: {
+    suggestions: Schema.Array(FriendSuggestion),
+    unreachableCount: Schema.Number,
+  },
+})
+export type FriendExploration = typeof FriendExploration.Type
+
+export const Direction = Schema.Literals(['Up', 'Down'])
+export type Direction = typeof Direction.Type
 
 // One row of the links editor. `key` tells rows apart while they are added,
 // removed and reordered.
@@ -106,6 +136,10 @@ export const Model = Schema.Struct({
   maybeSavedNotice: Schema.Option(Schema.String),
   recorder: RecorderForm,
   fans: FansData.schema,
+  friends: FriendsData.schema,
+  friendDraft: Schema.String,
+  friendWork: FriendWork,
+  friendExploration: FriendExploration,
   publicLink: LinkShare,
   agentAccess: AgentAccess.Model,
 })
@@ -141,6 +175,22 @@ export const Message = defineMessageUnion({
   FailedSaveRecorderSettings: { reason: Schema.String },
   SucceededLoadFans: { fans: Schema.Array(Fan) },
   FailedLoadFans: { reason: Schema.String },
+  SucceededLoadFriends: { friends: Schema.Array(Friend) },
+  FailedLoadFriends: { reason: Schema.String },
+  ChangedFriendDraft: { value: Schema.String },
+  SubmittedFriend: {},
+  SucceededAddFriend: { friends: Schema.Array(Friend) },
+  ClickedRemoveFriend: { origin: Schema.String },
+  ClickedMoveFriend: { origin: Schema.String, direction: Direction },
+  ClickedCheckFriends: {},
+  SucceededUpdateFriends: { friends: Schema.Array(Friend) },
+  FailedFriendWork: { reason: Schema.String },
+  ClickedExploreFriends: {},
+  CompletedExploreFriends: {
+    suggestions: Schema.Array(FriendSuggestion),
+    unreachableCount: Schema.Number,
+  },
+  ClickedAddSuggestedFriend: { origin: Schema.String },
   ClickedSharePublicPage: {},
   CompletedSharePublicPage: { outcome: ShareLinkOutcome },
   FailedSharePublicPage: { reason: Schema.String },
@@ -265,6 +315,84 @@ const LoadFans = Command.define('LoadFans', {
   ),
 })
 
+const failFriendWork = (error: unknown) =>
+  Effect.succeed(Message.FailedFriendWork({ reason: describeFailure(error) }))
+
+export const LoadFriends = Command.define('LoadFriends', {
+  messages: [Message.SucceededLoadFriends, Message.FailedLoadFriends],
+  execute: withApi(client => client.studio.friends()).pipe(
+    Effect.map(friends => Message.SucceededLoadFriends({ friends })),
+    Effect.catch(error =>
+      Effect.succeed(
+        Message.FailedLoadFriends({ reason: describeFailure(error) }),
+      ),
+    ),
+  ),
+})
+
+// NOTE: Adding and removing answer with the whole list read back from the
+// Worker, so the panel shows what is stored even if it never loaded the list.
+export const AddFriend = Command.define('AddFriend', {
+  args: { url: Schema.String },
+  messages: [Message.SucceededAddFriend, Message.FailedFriendWork],
+  execute: ({ url }) =>
+    withApi(client =>
+      Effect.andThen(
+        client.studio.addFriend({ payload: { url } }),
+        client.studio.friends(),
+      ),
+    ).pipe(
+      Effect.map(friends => Message.SucceededAddFriend({ friends })),
+      Effect.catch(failFriendWork),
+    ),
+})
+
+// NOTE: Reads this site's address in execute: it is where the app is open,
+// not something the Model holds.
+export const ExploreFriends = Command.define('ExploreFriends', {
+  messages: [Message.CompletedExploreFriends],
+  execute: Effect.suspend(() => exploreFrom(globalThis.location.origin)).pipe(
+    Effect.map(({ suggestions, unreachableCount }) =>
+      Message.CompletedExploreFriends({ suggestions, unreachableCount }),
+    ),
+  ),
+})
+
+export const RemoveFriend = Command.define('RemoveFriend', {
+  args: { origin: Schema.String },
+  messages: [Message.SucceededUpdateFriends, Message.FailedFriendWork],
+  execute: ({ origin }) =>
+    withApi(client =>
+      Effect.andThen(
+        client.studio.removeFriend({ query: { origin } }),
+        client.studio.friends(),
+      ),
+    ).pipe(
+      Effect.map(friends => Message.SucceededUpdateFriends({ friends })),
+      Effect.catch(failFriendWork),
+    ),
+})
+
+export const ArrangeFriends = Command.define('ArrangeFriends', {
+  args: { origins: Schema.Array(Schema.String) },
+  messages: [Message.SucceededUpdateFriends, Message.FailedFriendWork],
+  execute: ({ origins }) =>
+    withApi(client =>
+      client.studio.arrangeFriends({ payload: { origins } }),
+    ).pipe(
+      Effect.map(friends => Message.SucceededUpdateFriends({ friends })),
+      Effect.catch(failFriendWork),
+    ),
+})
+
+export const CheckFriends = Command.define('CheckFriends', {
+  messages: [Message.SucceededUpdateFriends, Message.FailedFriendWork],
+  execute: withApi(client => client.studio.checkFriends()).pipe(
+    Effect.map(friends => Message.SucceededUpdateFriends({ friends })),
+    Effect.catch(failFriendWork),
+  ),
+})
+
 export const SharePublicPage = Command.define('SharePublicPage', {
   args: { title: Schema.String },
   messages: [Message.CompletedSharePublicPage, Message.FailedSharePublicPage],
@@ -295,6 +423,10 @@ export const init = (): Update.Return<Model, Message> => {
       maybeSavedNotice: Option.none(),
       recorder: RecorderForm.Loading(),
       fans: FansData.Loading(),
+      friends: FriendsData.Loading(),
+      friendDraft: '',
+      friendWork: FriendWork.Idle(),
+      friendExploration: FriendExploration.NotStarted(),
       publicLink: LinkShare.Idle(),
       agentAccess: agentAccessInit.model,
     },
@@ -302,6 +434,7 @@ export const init = (): Update.Return<Model, Message> => {
       LoadProfile(),
       LoadRecorderSettings(),
       LoadFans(),
+      LoadFriends(),
       ...Command.mapMessages(
         agentAccessInit.commands ?? [],
         toGotAgentAccessMessage,
@@ -395,6 +528,42 @@ const foldAgentAccess = Update.foldChild({
     modifyFields(model, { agentAccess: () => nextAgentAccess }),
   toParentMessage: toGotAgentAccessMessage,
 })
+
+const isFriendWorkBusy = (work: FriendWork): boolean =>
+  work._tag === 'Adding' || work._tag === 'Saving' || work._tag === 'Checking'
+
+const withFriends = (model: Model, friends: ReadonlyArray<Friend>): Model =>
+  modifyFields(model, {
+    friends: () => FriendsData.Success({ data: friends }),
+    friendWork: () => FriendWork.Idle(),
+  })
+
+// The friends' origins with `origin` moved one place up or down, or None
+// when it can't move that way.
+export const movedFriend = (
+  friends: ReadonlyArray<Friend>,
+  origin: string,
+  direction: Direction,
+): Option.Option<ReadonlyArray<string>> => {
+  const origins = Array.map(friends, friend => friend.origin)
+  return Option.flatMap(
+    Array.findFirstIndex(origins, candidate => candidate === origin),
+    index => {
+      const target = direction === 'Up' ? index - 1 : index + 1
+      return target < 0 || target >= origins.length
+        ? Option.none()
+        : Option.some(
+            Array.map(origins, (candidate, position) =>
+              position === index
+                ? (origins[target] ?? candidate)
+                : position === target
+                  ? origin
+                  : candidate,
+            ),
+          )
+    },
+  )
+}
 
 const publicPageTitle = (model: Model): string =>
   Option.match(model.savedProfile, {
@@ -604,6 +773,106 @@ export const update = (model: Model, message: Message) =>
         fans: () => FansData.Failure({ error: reason }),
       }),
     }),
+    // NOTE: Leaves friendWork alone: an add or check may be in flight.
+    SucceededLoadFriends: ({ friends }) => ({
+      model: modifyFields(model, {
+        friends: () => FriendsData.Success({ data: friends }),
+      }),
+    }),
+    FailedLoadFriends: ({ reason }) => ({
+      model: modifyFields(model, {
+        friends: () => FriendsData.Failure({ error: reason }),
+      }),
+    }),
+    ChangedFriendDraft: ({ value }) => ({
+      model: modifyFields(model, {
+        friendDraft: () => value,
+        friendWork: work => (work._tag === 'Failed' ? FriendWork.Idle() : work),
+      }),
+    }),
+    SubmittedFriend: () => {
+      const url = model.friendDraft.trim()
+      return url === '' || isFriendWorkBusy(model.friendWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              friendWork: () => FriendWork.Adding(),
+            }),
+            commands: [AddFriend({ url })],
+          }
+    },
+    SucceededAddFriend: ({ friends }) => ({
+      model: modifyFields(withFriends(model, friends), {
+        friendDraft: () => '',
+      }),
+    }),
+    ClickedRemoveFriend: ({ origin }) =>
+      isFriendWorkBusy(model.friendWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              friendWork: () => FriendWork.Saving(),
+            }),
+            commands: [RemoveFriend({ origin })],
+          },
+    ClickedMoveFriend: ({ origin, direction }) =>
+      isFriendWorkBusy(model.friendWork)
+        ? { model }
+        : Option.match(
+            Option.flatMap(AsyncData.getData(model.friends), friends =>
+              movedFriend(friends, origin, direction),
+            ),
+            {
+              onNone: () => ({ model }),
+              onSome: origins => ({
+                model: modifyFields(model, {
+                  friendWork: () => FriendWork.Saving(),
+                }),
+                commands: [ArrangeFriends({ origins })],
+              }),
+            },
+          ),
+    ClickedCheckFriends: () =>
+      isFriendWorkBusy(model.friendWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              friendWork: () => FriendWork.Checking(),
+            }),
+            commands: [CheckFriends()],
+          },
+    SucceededUpdateFriends: ({ friends }) => ({
+      model: withFriends(model, friends),
+    }),
+    FailedFriendWork: ({ reason }) => ({
+      model: modifyFields(model, {
+        friendWork: () => FriendWork.Failed({ reason }),
+      }),
+    }),
+    ClickedExploreFriends: () =>
+      model.friendExploration._tag === 'Exploring'
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              friendExploration: () => FriendExploration.Exploring(),
+            }),
+            commands: [ExploreFriends()],
+          },
+    CompletedExploreFriends: ({ suggestions, unreachableCount }) => ({
+      model: modifyFields(model, {
+        friendExploration: () =>
+          FriendExploration.Explored({ suggestions, unreachableCount }),
+      }),
+    }),
+    ClickedAddSuggestedFriend: ({ origin }) =>
+      isFriendWorkBusy(model.friendWork)
+        ? { model }
+        : {
+            model: modifyFields(model, {
+              friendWork: () => FriendWork.Adding(),
+            }),
+            commands: [AddFriend({ url: origin })],
+          },
     ClickedSharePublicPage: () =>
       model.publicLink._tag === 'Sharing'
         ? { model }
@@ -984,6 +1253,375 @@ const photoPanelView = (model: Model, h: HtmlBuilder<Message>): Html => {
   )
 }
 
+// FRIENDS
+// NOTE: Other Audetic sites the artist links to. Shown on the public page and
+// published for fan apps, which walk these links to discover artists.
+
+const hostOf = (origin: string): string =>
+  URL.canParse(origin) ? new URL(origin).host : origin
+
+const friendKey = (
+  label: string,
+  glyph: string,
+  isDisabled: boolean,
+  message: Message,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.button(
+    [
+      h.Type('button'),
+      h.Class(
+        'flex size-8 shrink-0 items-center justify-center rounded-md text-ink-faint hover:text-signal disabled:opacity-30 disabled:hover:text-ink-faint',
+      ),
+      h.AriaLabel(label),
+      h.Disabled(isDisabled),
+      h.OnClick(message),
+    ],
+    [glyph],
+  )
+
+const friendRowView = (
+  friend: Friend,
+  index: number,
+  count: number,
+  isBusy: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.keyed('li')(
+    friend.origin,
+    [h.Class('flex items-center gap-2 py-2')],
+    [
+      h.span(
+        [h.Class('w-5 shrink-0 font-mono text-[10px] text-ink-faint')],
+        [String(index + 1).padStart(2, '0')],
+      ),
+      h.a(
+        [
+          h.Href(friend.origin),
+          h.Target('_blank'),
+          h.Rel('noopener'),
+          h.AriaLabel(
+            `${friend.name} (${hostOf(friend.origin)})${friend.listsBack ? ', lists you too' : ''}`,
+          ),
+          h.Class('group flex min-w-0 flex-1 flex-col'),
+        ],
+        [
+          h.span(
+            [h.Class('flex min-w-0 items-baseline gap-2')],
+            [
+              h.span(
+                [h.Class('truncate font-medium group-hover:text-signal')],
+                [friend.name],
+              ),
+              friend.listsBack
+                ? h.span(
+                    [
+                      h.Class(
+                        'shrink-0 font-mono text-[10px] uppercase tracking-[0.15em] text-signal',
+                      ),
+                      h.Title('Their page lists you too'),
+                    ],
+                    ['↔ Lists you'],
+                  )
+                : h.empty,
+            ],
+          ),
+          h.span(
+            [h.Class('truncate font-mono text-[10px] text-ink-faint')],
+            [hostOf(friend.origin)],
+          ),
+        ],
+      ),
+      friendKey(
+        `Move ${friend.name} up`,
+        '↑',
+        isBusy || index === 0,
+        Message.ClickedMoveFriend({
+          origin: friend.origin,
+          direction: 'Up',
+        }),
+        h,
+      ),
+      friendKey(
+        `Move ${friend.name} down`,
+        '↓',
+        isBusy || index === count - 1,
+        Message.ClickedMoveFriend({
+          origin: friend.origin,
+          direction: 'Down',
+        }),
+        h,
+      ),
+      friendKey(
+        `Remove ${friend.name}`,
+        '✕',
+        isBusy,
+        Message.ClickedRemoveFriend({ origin: friend.origin }),
+        h,
+      ),
+    ],
+  )
+
+const friendStatusView = (
+  work: FriendWork,
+  friends: ReadonlyArray<Friend>,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const lastChecked = Array.reduce(
+    Array.getSomes(Array.map(friends, friend => friend.maybeVerifiedAt)),
+    Option.none<number>(),
+    (latest, verifiedAt) =>
+      Option.some(
+        Math.max(
+          verifiedAt,
+          Option.getOrElse(latest, () => 0),
+        ),
+      ),
+  )
+  return FriendWork.match(work, {
+    Failed: ({ reason }) =>
+      h.p([h.Role('alert'), h.Class('text-sm text-signal')], [reason]),
+    Adding: () =>
+      h.p([h.Class('label'), h.AriaLive('polite')], ['Reading their page…']),
+    Saving: () => h.p([h.Class('label'), h.AriaLive('polite')], ['Saving…']),
+    Checking: () =>
+      h.p([h.Class('label'), h.AriaLive('polite')], ['Checking every friend…']),
+    Idle: () =>
+      h.p(
+        [h.Class('label'), h.AriaLive('polite')],
+        [
+          Option.match(lastChecked, {
+            onNone: () => `Up to ${MAX_FRIENDS} · shown on your public page`,
+            onSome: at => `Checked ${formatDateTime(at)}`,
+          }),
+        ],
+      ),
+  })
+}
+
+const suggestionRowView = (
+  suggestion: FriendSuggestion,
+  isBusy: boolean,
+  h: HtmlBuilder<Message>,
+): Html =>
+  h.keyed('li')(
+    suggestion.origin,
+    [h.Class('flex items-center gap-2 py-2')],
+    [
+      h.a(
+        [
+          h.Href(suggestion.origin),
+          h.Target('_blank'),
+          h.Rel('noopener'),
+          h.AriaLabel(`${suggestion.name} (${hostOf(suggestion.origin)})`),
+          h.Class('group flex min-w-0 flex-1 flex-col'),
+        ],
+        [
+          h.span(
+            [h.Class('truncate font-medium group-hover:text-signal')],
+            [suggestion.name],
+          ),
+          h.span(
+            [h.Class('truncate font-mono text-[10px] text-ink-faint')],
+            [
+              `${hostOf(suggestion.origin)} · via ${Array.join(suggestion.viaNames, ', ')}`,
+            ],
+          ),
+        ],
+      ),
+      h.button(
+        [
+          h.Type('button'),
+          h.Class('key shrink-0 text-sm'),
+          h.AriaLabel(`Add ${suggestion.name} as a friend`),
+          h.Disabled(isBusy),
+          h.OnClick(
+            Message.ClickedAddSuggestedFriend({ origin: suggestion.origin }),
+          ),
+        ],
+        ['+ Add'],
+      ),
+    ],
+  )
+
+// NOTE: Suggestions are filtered against the current list, so one the
+// artist just added drops out without exploring again.
+const friendSuggestionsView = (
+  model: Model,
+  friends: ReadonlyArray<Friend>,
+  isBusy: boolean,
+  h: HtmlBuilder<Message>,
+): Html => {
+  const isExploring = model.friendExploration._tag === 'Exploring'
+  return h.section(
+    [
+      h.Class('flex flex-col gap-2 border-t border-alu-dark pt-3'),
+      h.AriaLabelledBy('suggestions-label'),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-3')],
+        [
+          h.h3(
+            [h.Class('label'), h.Id('suggestions-label')],
+            ['Their friends'],
+          ),
+          h.button(
+            [
+              h.Type('button'),
+              h.Class('label hover:text-signal disabled:opacity-40'),
+              h.Disabled(isExploring),
+              h.Title('See who your friends list'),
+              h.OnClick(Message.ClickedExploreFriends()),
+            ],
+            [
+              FriendExploration.match(model.friendExploration, {
+                NotStarted: () => '→ Explore',
+                Exploring: () => 'Exploring…',
+                Explored: () => '↻ Explore again',
+              }),
+            ],
+          ),
+        ],
+      ),
+      FriendExploration.match(model.friendExploration, {
+        NotStarted: () =>
+          h.p(
+            [h.Class('text-sm text-ink-soft')],
+            ['Find artists your friends list, to add them here too.'],
+          ),
+        Exploring: () =>
+          h.p(
+            [h.Class('label'), h.AriaLive('polite')],
+            ['Reading your friends’ pages…'],
+          ),
+        Explored: ({ suggestions, unreachableCount }) => {
+          const fresh = Array.filter(
+            suggestions,
+            suggestion =>
+              !Array.some(
+                friends,
+                friend => friend.origin === suggestion.origin,
+              ),
+          )
+          const unreachableNote =
+            unreachableCount === 0
+              ? ''
+              : ` ${unreachableCount === 1 ? 'One friend' : `${unreachableCount} friends`} didn’t answer.`
+          return Array.match(fresh, {
+            onEmpty: () =>
+              h.p(
+                [h.Class('text-sm text-ink-soft'), h.AriaLive('polite')],
+                [`Your friends don’t list anyone new yet.${unreachableNote}`],
+              ),
+            onNonEmpty: list =>
+              h.div(
+                [h.Class('flex flex-col gap-1')],
+                [
+                  h.ol(
+                    [
+                      h.Class('divide-y divide-alu-dark'),
+                      h.AriaLabel('Suggested friends'),
+                    ],
+                    Array.map(list, suggestion =>
+                      suggestionRowView(suggestion, isBusy, h),
+                    ),
+                  ),
+                  unreachableNote === ''
+                    ? h.empty
+                    : h.p(
+                        [h.Class('text-xs text-ink-faint')],
+                        [unreachableNote.trim()],
+                      ),
+                ],
+              ),
+          })
+        },
+      }),
+    ],
+  )
+}
+
+const friendsView = (model: Model, h: HtmlBuilder<Message>): Html => {
+  const isBusy = isFriendWorkBusy(model.friendWork)
+  const friends = Option.getOrElse(AsyncData.getData(model.friends), () => [])
+  return h.section(
+    [
+      h.Class('panel flex flex-col gap-3 p-4'),
+      h.AriaLabelledBy('friends-label'),
+    ],
+    [
+      h.div(
+        [h.Class('flex items-center justify-between gap-3')],
+        [
+          h.h2([h.Class('label'), h.Id('friends-label')], ['Friends']),
+          Array.isReadonlyArrayEmpty(friends)
+            ? h.empty
+            : h.button(
+                [
+                  h.Type('button'),
+                  h.Class('label hover:text-signal disabled:opacity-40'),
+                  h.Disabled(isBusy),
+                  h.Title('Read every friend’s page again'),
+                  h.OnClick(Message.ClickedCheckFriends()),
+                ],
+                ['↻ Check'],
+              ),
+        ],
+      ),
+      h.p(
+        [h.Class('text-sm text-ink-soft')],
+        [
+          'Other Audetic sites you love. They’re listed on your public page, and fans exploring in Audetic Tapes can find their way from you to them.',
+        ],
+      ),
+      h.form(
+        [h.Class('flex gap-2'), h.OnSubmit(Message.SubmittedFriend())],
+        [
+          h.input([
+            h.Class('field min-w-0 flex-1'),
+            h.Type('text'),
+            h.InputMode('url'),
+            h.Autocomplete('off'),
+            h.Spellcheck(false),
+            h.Placeholder('Address, like mara.band'),
+            h.AriaLabel('Address of an Audetic site'),
+            h.Value(model.friendDraft),
+            h.OnInput(value => Message.ChangedFriendDraft({ value })),
+          ]),
+          h.button(
+            [
+              h.Type('submit'),
+              h.Class('key key-signal shrink-0'),
+              h.Disabled(isBusy || model.friendDraft.trim() === ''),
+            ],
+            [model.friendWork._tag === 'Adding' ? 'Adding…' : 'Add'],
+          ),
+        ],
+      ),
+      friendStatusView(model.friendWork, friends, h),
+      asyncView(
+        model.friends,
+        data =>
+          Array.match(data, {
+            onEmpty: () => h.empty,
+            onNonEmpty: list =>
+              h.ol(
+                [h.Class('divide-y divide-alu-dark')],
+                Array.map(list, (friend, index) =>
+                  friendRowView(friend, index, list.length, isBusy, h),
+                ),
+              ),
+          }),
+        h,
+      ),
+      Array.isReadonlyArrayEmpty(friends)
+        ? h.empty
+        : friendSuggestionsView(model, friends, isBusy, h),
+    ],
+  )
+}
+
 const profileView = (model: Model, h: HtmlBuilder<Message>): Html =>
   ProfileForm.match(model.profile, {
     Loading: () => h.p([h.Class('label py-6 text-center')], ['Loading…']),
@@ -992,12 +1630,20 @@ const profileView = (model: Model, h: HtmlBuilder<Message>): Html =>
     Editing: ({ draft }) =>
       h.div(
         [h.Class('flex flex-col gap-3')],
-        [photoPanelView(model, h), profileFormView(model, draft, false, h)],
+        [
+          photoPanelView(model, h),
+          profileFormView(model, draft, false, h),
+          friendsView(model, h),
+        ],
       ),
     Saving: ({ draft }) =>
       h.div(
         [h.Class('flex flex-col gap-3')],
-        [photoPanelView(model, h), profileFormView(model, draft, true, h)],
+        [
+          photoPanelView(model, h),
+          profileFormView(model, draft, true, h),
+          friendsView(model, h),
+        ],
       ),
   })
 

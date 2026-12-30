@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    include: ['src/**/*.{test,spec}.ts'],
+    include: ['src/**/*.{test,spec}.ts', 'packages/*/src/**/*.{test,spec}.ts'],
     environment: 'happy-dom',
     setupFiles: ['./src/vitest-setup.ts'],
     server: {
