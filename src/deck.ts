@@ -554,6 +554,16 @@ export const informArtistSignedIn = (model: Model): UpdateReturn => ({
   commands: [LoadRecorderSettings()],
 })
 
+// The server answered after the recorder opened without it, so what failed to
+// load then is worth asking for again.
+export const informArtistReconnected = (model: Model): UpdateReturn => {
+  const songsLoad = ensureSongsLoaded(model)
+  return {
+    model: songsLoad.model,
+    commands: [LoadRecorderSettings(), ...songsLoad.commands],
+  }
+}
+
 export const informRecorderSettingsSaved = (
   model: Model,
   settings: RecorderSettings,

@@ -8,7 +8,7 @@ import {
   NotAllowed,
   NotSignedIn,
 } from '../shared/api'
-import { type AgentKey, FanId, Viewer } from '../shared/domain'
+import { type AgentKey, FanId, SESSION_TTL, Viewer } from '../shared/domain'
 import {
   AGENT_KEY_PREFIX,
   hashPassword,
@@ -21,7 +21,6 @@ import { Env } from './env'
 import { Store } from './store'
 
 export const SESSION_COOKIE = 'audetic_session'
-const SESSION_TTL = Duration.days(30)
 
 const cookieOptions = (request: HttpServerRequest.HttpServerRequest) => ({
   httpOnly: true,

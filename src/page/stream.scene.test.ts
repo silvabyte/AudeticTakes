@@ -14,13 +14,7 @@ import {
 } from 'foldkit/scene'
 import { describe, test } from 'vitest'
 
-import {
-  type Catalog,
-  PublicTrack,
-  SongId,
-  TakeId,
-  Viewer,
-} from '../shared/domain'
+import { type Catalog, PublicTrack, SongId, TakeId } from '../shared/domain'
 import {
   Message,
   OutMessage,
@@ -84,7 +78,7 @@ const collectable: Catalog = {
 }
 
 const streamView = withViewInputs(view, {
-  viewer: Viewer.Visitor(),
+  isVisitor: true,
   isPlayerActive: false,
 })()
 

@@ -1,4 +1,4 @@
-import { Array, Effect, Option, Schema } from 'effect'
+import { Array, Duration, Effect, Option, Schema } from 'effect'
 import { defineTaggedUnion } from 'foldkit/schema'
 
 // IDENTIFIERS
@@ -254,6 +254,9 @@ export const Viewer = defineTaggedUnion({
   Visitor: {},
 })
 export type Viewer = typeof Viewer.Type
+
+// How long a sign-in lasts, counted from when it happened.
+export const SESSION_TTL = Duration.days(30)
 
 // FAN
 

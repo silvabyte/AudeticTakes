@@ -1,4 +1,4 @@
-import { Effect, Match, Option, Schema, Stream } from 'effect'
+import { Duration, Effect, Match, Option, Schema, Stream } from 'effect'
 import {
   Command,
   ManagedResource,
@@ -13,8 +13,11 @@ import { defineTaggedUnion } from 'foldkit/schema'
 import { modifyFields } from 'foldkit/struct'
 import { Url, toString as urlToString } from 'foldkit/url'
 
+import * as BrowserStream from '@effect/platform-browser/BrowserStream'
+
 import { withApi } from './api'
 import * as Deck from './deck'
+import * as DeviceMemory from './deviceMemory'
 import * as Join from './page/join'
 import * as Library from './page/library'
 import * as Settings from './page/settings'
@@ -44,6 +47,15 @@ export { AppRoute } from './route'
 export const Session = defineTaggedUnion({
   Checking: {},
   Known: { viewer: Viewer },
+  // The server can't be reached, and this device remembers the artist: they get
+  // the recorder. Everything else still needs the server's say.
+  Remembered: {},
+  // The server can't be reached and there is no artist to remember.
+  Unreached: {},
+  // The artist or fan signed out here, but the server hasn't confirmed it.
+  SigningOut: {},
+  // The server answered a remembered artist that their session is over.
+  Ended: {},
 })
 export type Session = typeof Session.Type
 
@@ -76,8 +88,11 @@ export const Message = defineMessageUnion({
   ChangedUrl: { url: Url },
   ClickedSignOut: {},
   SucceededLoadSession: { viewer: Viewer },
-  FailedLoadSession: {},
-  CompletedSignOut: {},
+  FailedLoadSession: { isArtistRemembered: Schema.Boolean },
+  ReachedSessionRetry: {},
+  CompletedRememberViewer: {},
+  SucceededSignOut: {},
+  FailedSignOut: {},
   CompletedNavigate: {},
   AcquiredAudio: {},
   ReleasedAudio: {},
@@ -102,19 +117,66 @@ type Step = Update.Step<Model, Message, Services>
 
 // COMMAND
 
+// NOTE: A weak signal can leave a request hanging for a minute. An artist this
+// device remembers gets the recorder after FIRST_ANSWER_PATIENCE instead, and
+// the answer is asked for again in the background.
+const FIRST_ANSWER_PATIENCE = Duration.seconds(5)
+const ANSWER_PATIENCE = Duration.seconds(30)
+
+const askViewer = withApi(client => client.session.current())
+
+const finishSignOut = withApi(client => client.session.signOut()).pipe(
+  Effect.timeout(ANSWER_PATIENCE),
+  Effect.andThen(DeviceMemory.forgetSignOut),
+)
+
+const loadSession = (rememberedArtistPatience: Duration.Duration) =>
+  DeviceMemory.recall.pipe(
+    Effect.flatMap(memory =>
+      DeviceMemory.DeviceMemory.match(memory, {
+        Nothing: () => askViewer,
+        ArtistSignedIn: () =>
+          askViewer.pipe(Effect.timeout(rememberedArtistPatience)),
+        SignOutPending: () => Effect.andThen(finishSignOut, askViewer),
+      }).pipe(
+        Effect.map(viewer => Message.SucceededLoadSession({ viewer })),
+        Effect.orElseSucceed(() =>
+          Message.FailedLoadSession({
+            isArtistRemembered: memory._tag === 'ArtistSignedIn',
+          }),
+        ),
+      ),
+    ),
+  )
+
 const LoadSession = Command.define('LoadSession', {
   messages: [Message.SucceededLoadSession, Message.FailedLoadSession],
-  execute: withApi(client => client.session.current()).pipe(
-    Effect.map(viewer => Message.SucceededLoadSession({ viewer })),
-    Effect.orElseSucceed(() => Message.FailedLoadSession()),
-  ),
+  execute: loadSession(FIRST_ANSWER_PATIENCE),
 })
 
+const RetryLoadSession = Command.define('RetryLoadSession', {
+  messages: [Message.SucceededLoadSession, Message.FailedLoadSession],
+  execute: loadSession(ANSWER_PATIENCE),
+})
+
+const RememberViewer = Command.define('RememberViewer', {
+  args: { viewer: Viewer },
+  messages: [Message.CompletedRememberViewer],
+  execute: ({ viewer }) =>
+    (viewer._tag === 'Artist'
+      ? DeviceMemory.rememberArtist
+      : DeviceMemory.forget
+    ).pipe(Effect.as(Message.CompletedRememberViewer())),
+})
+
+// NOTE: The device forgets the artist before the server is asked, so a sign-out
+// counts on this device even with no signal.
 const SignOut = Command.define('SignOut', {
-  messages: [Message.CompletedSignOut],
-  execute: withApi(client => client.session.signOut()).pipe(
-    Effect.ignore,
-    Effect.as(Message.CompletedSignOut()),
+  messages: [Message.SucceededSignOut, Message.FailedSignOut],
+  execute: DeviceMemory.rememberSignOutPending.pipe(
+    Effect.andThen(finishSignOut),
+    Effect.as(Message.SucceededSignOut()),
+    Effect.orElseSucceed(() => Message.FailedSignOut()),
   ),
 })
 
@@ -141,14 +203,28 @@ const LoadExternal = Command.define('LoadExternal', {
 
 // PAGES
 
-const viewerOf = (model: Model): Option.Option<Viewer> =>
+const isArtist = (model: Model): boolean =>
   Session.match(model.session, {
-    Checking: () => Option.none(),
-    Known: ({ viewer }) => Option.some(viewer),
+    Checking: () => false,
+    Known: ({ viewer }) => viewer._tag === 'Artist',
+    Remembered: () => true,
+    Unreached: () => false,
+    SigningOut: () => false,
+    Ended: () => false,
   })
 
-const isArtist = (model: Model): boolean =>
-  Option.exists(viewerOf(model), viewer => viewer._tag === 'Artist')
+const maybeFanOf = (model: Model) =>
+  model.session._tag === 'Known' && model.session.viewer._tag === 'Fan'
+    ? Option.some(model.session.viewer)
+    : Option.none()
+
+const isVisitor = (model: Model): boolean =>
+  model.session._tag !== 'Checking' &&
+  !isArtist(model) &&
+  Option.isNone(maybeFanOf(model))
+
+const withSession = (model: Model, session: Session): Model =>
+  modifyFields(model, { session: () => session })
 
 const withPage = (model: Model, page: Page): Model =>
   modifyFields(model, { page: () => page })
@@ -197,13 +273,13 @@ const redirectTo = (model: Model, url: string): UpdateReturn => ({
 
 const enterRoute = (model: Model, route: AppRoute): UpdateReturn => {
   const routed = modifyFields(model, { route: () => route })
-  if (Option.isNone(viewerOf(routed))) {
+  if (routed.session._tag === 'Checking') {
     return { model: withPage(routed, Page.Blank()) }
   }
   if (!isArtist(routed) && isArtistRoute(route)) {
     return redirectTo(routed, signInRouter())
   }
-  const isFan = Option.exists(viewerOf(routed), viewer => viewer._tag === 'Fan')
+  const isFan = Option.isSome(maybeFanOf(routed))
 
   return AppRoute.match<UpdateReturn>(route, {
     Home: () =>
@@ -249,13 +325,23 @@ const enterRoute = (model: Model, route: AppRoute): UpdateReturn => {
 }
 
 const knowViewer = (model: Model, viewer: Viewer): UpdateReturn => {
-  const known = modifyFields(model, {
-    session: () => Session.Known({ viewer }),
-  })
-  return viewer._tag === 'Artist'
-    ? informDeck(known, Deck.informArtistSignedIn)
-    : { model: known }
+  const known = withSession(model, Session.Known({ viewer }))
+  const remember = RememberViewer({ viewer })
+  if (viewer._tag !== 'Artist') {
+    return { model: known, commands: [remember] }
+  }
+  const informed = informDeck(known, Deck.informArtistSignedIn)
+  return {
+    model: informed.model,
+    commands: [remember, ...(informed.commands ?? [])],
+  }
 }
+
+const meetViewer = (model: Model, viewer: Viewer): UpdateReturn =>
+  Update.combine(model, [
+    stepModel => knowViewer(stepModel, viewer),
+    stepModel => enterRoute(stepModel, stepModel.route),
+  ])
 
 const signedIn = (model: Model, viewer: Viewer): UpdateReturn =>
   Update.combine(model, [
@@ -263,6 +349,54 @@ const signedIn = (model: Model, viewer: Viewer): UpdateReturn =>
     stepModel => enterRoute(stepModel, AppRoute.Home()),
     stepModel => redirectTo(stepModel, homeRouter()),
   ])
+
+const reconnectArtist = (model: Model, viewer: Viewer): UpdateReturn => {
+  const informed = informDeck(
+    withSession(model, Session.Known({ viewer })),
+    Deck.informArtistReconnected,
+  )
+  return {
+    model: informed.model,
+    commands: [RememberViewer({ viewer }), ...(informed.commands ?? [])],
+  }
+}
+
+// The server says the remembered artist is signed out: the session expired or
+// was revoked. The device forgets them at once. The deck keeps its take, which
+// nobody can see until the artist signs in again.
+// NOTE: A take that is rolling is never cut off. The recorder stays until the
+// take is on the device; the next retry then ends the session here.
+const endRememberedSession = (model: Model, viewer: Viewer): UpdateReturn => {
+  const remember = RememberViewer({ viewer })
+  if (Deck.needsMicrophone(model.deck)) {
+    return { model, commands: [remember] }
+  }
+  if (viewer._tag === 'Fan') {
+    return meetViewer(model, viewer)
+  }
+  const ended = withSession(model, Session.Ended())
+  return isArtistRoute(model.route) || model.route._tag === 'Home'
+    ? { model: ended, commands: [remember, Redirect({ url: signInRouter() })] }
+    : { model: ended, commands: [remember] }
+}
+
+// NOTE: Only a session still waiting for the server takes its answer. One that
+// arrives after a sign-in or sign-out is out of date.
+const hearViewer = (model: Model, viewer: Viewer): UpdateReturn =>
+  Session.match<UpdateReturn>(model.session, {
+    Checking: () => meetViewer(model, viewer),
+    Remembered: () =>
+      viewer._tag === 'Artist'
+        ? reconnectArtist(model, viewer)
+        : endRememberedSession(model, viewer),
+    Unreached: () =>
+      viewer._tag === 'Visitor'
+        ? knowViewer(model, viewer)
+        : meetViewer(model, viewer),
+    Known: () => ({ model }),
+    SigningOut: () => ({ model }),
+    Ended: () => ({ model }),
+  })
 
 // INIT
 
@@ -458,36 +592,55 @@ export const update = (model: Model, message: Message) =>
 
     ChangedUrl: ({ url }) => enterRoute(model, urlToAppRoute(url)),
 
-    ClickedSignOut: () => ({ model, commands: [SignOut()] }),
-
-    SucceededLoadSession: ({ viewer }) =>
-      Update.combine(model, [
-        stepModel => knowViewer(stepModel, viewer),
-        stepModel => enterRoute(stepModel, stepModel.route),
-      ]),
-
-    FailedLoadSession: () =>
-      enterRoute(
-        modifyFields(model, {
-          session: () => Session.Known({ viewer: Viewer.Visitor() }),
-        }),
-        model.route,
-      ),
-
-    CompletedSignOut: () => {
+    ClickedSignOut: () => {
       const signedOut = modifyFields(model, {
-        session: () => Session.Known({ viewer: Viewer.Visitor() }),
+        session: () => Session.SigningOut(),
         deck: () => Deck.initModel(),
       })
       const entered = enterRoute(signedOut, AppRoute.Home())
       return {
         model: entered.model,
         commands: [
+          SignOut(),
           ...(entered.commands ?? []),
           Redirect({ url: homeRouter() }),
         ],
       }
     },
+
+    SucceededLoadSession: ({ viewer }) => hearViewer(model, viewer),
+
+    FailedLoadSession: ({ isArtistRemembered }) =>
+      model.session._tag === 'Checking'
+        ? enterRoute(
+            withSession(
+              model,
+              isArtistRemembered ? Session.Remembered() : Session.Unreached(),
+            ),
+            model.route,
+          )
+        : { model },
+
+    ReachedSessionRetry: () =>
+      Session.match<UpdateReturn>(model.session, {
+        Remembered: () => ({ model, commands: [RetryLoadSession()] }),
+        Unreached: () => ({ model, commands: [RetryLoadSession()] }),
+        SigningOut: () => ({ model, commands: [SignOut()] }),
+        Checking: () => ({ model }),
+        Known: () => ({ model }),
+        Ended: () => ({ model }),
+      }),
+
+    CompletedRememberViewer: () => ({ model }),
+
+    SucceededSignOut: () => ({
+      model:
+        model.session._tag === 'SigningOut'
+          ? withSession(model, Session.Known({ viewer: Viewer.Visitor() }))
+          : model,
+    }),
+
+    FailedSignOut: () => ({ model }),
 
     CompletedNavigate: () => ({ model }),
 
@@ -539,8 +692,52 @@ export const managedResources = ManagedResource.make<Model, Message>()(
 
 // SUBSCRIPTION
 
+// NOTE: Browsers miss some returns of the signal (captive portals, a site that
+// was down), so a slow tick backs up the events.
+const SESSION_RETRY_INTERVAL = Duration.seconds(30)
+
+const isAwaitingServer = (model: Model): boolean =>
+  Session.match(model.session, {
+    Remembered: () => true,
+    Unreached: () => true,
+    SigningOut: () => true,
+    Checking: () => false,
+    Known: () => false,
+    Ended: () => false,
+  })
+
+const sessionRetries = Stream.mergeAll(
+  [
+    BrowserStream.fromEventListenerWindow('online').pipe(
+      Stream.map(() => Message.ReachedSessionRetry()),
+    ),
+    BrowserStream.fromEventListenerDocument('visibilitychange').pipe(
+      Stream.filter(() => document.visibilityState === 'visible'),
+      Stream.map(() => Message.ReachedSessionRetry()),
+    ),
+    Stream.tick(SESSION_RETRY_INTERVAL).pipe(
+      Stream.drop(1),
+      Stream.map(() => Message.ReachedSessionRetry()),
+    ),
+  ],
+  { concurrency: 'unbounded' },
+)
+
 export const subscriptions = Subscription.make<Model, Message, Services>()(
   entry => ({
+    sessionRetries: entry(
+      { isAwaitingServer: Schema.Boolean },
+      {
+        modelToDependencies: model => ({
+          isAwaitingServer: isAwaitingServer(model),
+        }),
+        dependenciesToStream: dependencies =>
+          Stream.when(
+            sessionRetries,
+            Effect.sync(() => dependencies.isAwaitingServer),
+          ),
+      },
+    ),
     audioEvents: entry(
       { isAudioReady: Schema.Boolean },
       {
@@ -645,45 +842,45 @@ const recordingBadge = (model: Model, h: HtmlBuilder<Message>): Html => {
 
 const navView = (model: Model, h: HtmlBuilder<Message>): Html => {
   const route = model.route
-  const links = Option.match(viewerOf(model), {
+  const maybeFan = maybeFanOf(model)
+  const artistLinks = () => [
+    navLink(
+      'Capture',
+      homeRouter(),
+      route._tag === 'Home' || route._tag === 'Capture',
+      h,
+    ),
+    navLink(
+      'Songs',
+      libraryRouter(),
+      route._tag === 'Library' || route._tag === 'Song',
+      h,
+    ),
+    navLink(
+      'Public',
+      streamRouter(),
+      route._tag === 'Stream' || route._tag === 'Listen',
+      h,
+    ),
+    navLink('Setup', settingsRouter(), route._tag === 'Settings', h),
+  ]
+  const fanLinks = Option.match(maybeFan, {
     onNone: () => [],
-    onSome: viewer =>
-      Viewer.match(viewer, {
-        Artist: () => [
-          navLink(
-            'Capture',
-            homeRouter(),
-            route._tag === 'Home' || route._tag === 'Capture',
-            h,
-          ),
-          navLink(
-            'Songs',
-            libraryRouter(),
-            route._tag === 'Library' || route._tag === 'Song',
-            h,
-          ),
-          navLink(
-            'Public',
-            streamRouter(),
-            route._tag === 'Stream' || route._tag === 'Listen',
-            h,
-          ),
-          navLink('Setup', settingsRouter(), route._tag === 'Settings', h),
-        ],
-        Fan: ({ fullName }) => [
-          h.span([h.Class('label hidden sm:inline')], [`Hi, ${fullName}`]),
-        ],
-        Visitor: () => [
-          navLink('Sign in', signInRouter(), route._tag === 'SignIn', h),
-          navLink('Join', joinRouter(), route._tag === 'Join', h),
-        ],
-      }),
+    onSome: ({ fullName }) => [
+      h.span([h.Class('label hidden sm:inline')], [`Hi, ${fullName}`]),
+    ],
   })
+  const visitorLinks = () => [
+    navLink('Sign in', signInRouter(), route._tag === 'SignIn', h),
+    navLink('Join', joinRouter(), route._tag === 'Join', h),
+  ]
+  const links = isArtist(model)
+    ? artistLinks()
+    : isVisitor(model)
+      ? visitorLinks()
+      : fanLinks
 
-  const isSignedIn = Option.exists(
-    viewerOf(model),
-    viewer => viewer._tag !== 'Visitor',
-  )
+  const isSignedIn = isArtist(model) || Option.isSome(maybeFan)
 
   return h.header(
     [
@@ -785,21 +982,23 @@ const pageView = (model: Model, h: HtmlBuilder<Message>): Html =>
         },
         toParentMessage: message => Message.GotSongMessage({ message }),
       }),
-    Stream: ({ page }) => {
-      const viewer = Option.getOrElse(viewerOf(model), () => Viewer.Visitor())
-      return h.submodel({
+    Stream: ({ page }) =>
+      h.submodel({
         slotId: 'stream',
         model: page,
         view: Stream_.view,
-        viewInputs: { viewer, isPlayerActive: model.player.queue.length > 0 },
+        viewInputs: {
+          isVisitor: isVisitor(model),
+          isPlayerActive: model.player.queue.length > 0,
+        },
         toParentMessage: message => Message.GotStreamMessage({ message }),
-      })
-    },
+      }),
     SignIn: ({ page }) =>
       h.submodel({
         slotId: 'signin',
         model: page,
         view: SignIn.view,
+        viewInputs: { isSessionEnded: model.session._tag === 'Ended' },
         toParentMessage: message => Message.GotSignInMessage({ message }),
       }),
     Join: ({ page }) =>

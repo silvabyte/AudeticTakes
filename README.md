@@ -121,12 +121,15 @@ The stack is CAFE: **C**loudflare, **A**lchemy, **F**oldkit, **E**ffect.
 
 - The recorder captures raw audio, with echo cancellation, noise suppression and auto-gain off. It uses Opus at 160 kbps where the browser supports it.
 - Every take is written to the device (IndexedDB) the moment you stop. If the upload fails (no signal at a trailhead), the take stays on the phone and the recorder offers to retry. A take is removed from the device only after the server confirms it.
+- The recorder opens with no signal, even from a cold start, on a device where the artist has signed in. The service worker keeps the app itself, and the device remembers that the artist signed in.
 - Recording keeps running while you browse your songs. A red counter in the header takes you back.
 
 ### Security
 
 - The artist account lives in deploy secrets, not the database. Fan passwords are hashed with PBKDF2-SHA256.
 - Sessions are random tokens. Only their SHA-256 is stored. The cookie is HttpOnly, Secure and SameSite=Lax.
+- What a device remembers for offline use is a hint about which screen to show: that the artist signed in, and when the server last confirmed it. It holds no token, password or username, and it expires with the session (30 days). The server never trusts it. Signing out clears it at once, even offline, and the app ends the server session when the signal returns. If the server says the session is over, the device forgets the artist and asks them to sign in.
+- Anyone holding an unlocked device that the artist hasn't signed out of can open the recorder offline and see its unsaved takes, until the device next reaches the server. Sign out before lending it.
 - Cross-site writes are refused.
 - Public audio requests are served only for a released song's primary take and the takes shared in its Evolution. Only those, the public catalog, the feed and `/.well-known/audetic.json` may be read by other sites (CORS, never with credentials).
 

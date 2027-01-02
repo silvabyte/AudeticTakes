@@ -30,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Deleting two takes of a song at the same moment no longer leaves the song without a main take, which hid a released song from your public page.
 - Link previews show dollar signs in names and titles as you typed them. Before, "Ca$$h" came out as "Ca$h".
 - The app still opens without a connection after your site has had a brief error. Before, the error page could be saved in place of the app.
+- The recorder opens with no signal. If you've signed in on your phone, you can close the app, open it again in a basement rehearsal room or at a trailhead, and record. Before, it showed your public page instead, unless the app was already open when the signal dropped. Takes wait on the device until you're back online. With a very weak signal, the recorder opens after a few seconds rather than waiting. Your phone remembers only that you signed in, never your username or password, and for 30 days at most. Open the app once with a connection after this update so it can learn that.
+- Signing out with no signal now really signs you out. Before, the app could sign you back in when the signal returned. Now that device forgets you right away, and the app tells your site as soon as it can while it's open, or the next time you open it.
+- If your sign-in ends while you're recording offline, the app lets the take finish, then asks you to sign in again. Your unsaved takes stay on the device.
 
 You don't need to change anything. To send the **+ Tapes** link to a different Tapes, or hide it, see `TAPES_URL` in the README.
 
