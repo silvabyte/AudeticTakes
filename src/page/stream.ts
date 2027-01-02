@@ -30,7 +30,6 @@ import {
   type PublicTrack as PublicTrackType,
   SongId,
   TakeId,
-  type Viewer,
   findPublicTrack,
   formatDuration,
   formatTakeNumber,
@@ -704,8 +703,8 @@ const dockButtonsView = (
 
 // NOTE: One slim line under the music. The nav already offers Sign in.
 // NOTE: Lives in the display's top row, so a visitor sees it first.
-const fanCallView = (viewer: Viewer, h: HtmlBuilder<Message>): Html =>
-  viewer._tag === 'Visitor'
+const fanCallView = (isVisitor: boolean, h: HtmlBuilder<Message>): Html =>
+  isVisitor
     ? h.a(
         [
           h.Href(joinRouter()),
@@ -939,7 +938,7 @@ const aboutView = (profile: Profile, h: HtmlBuilder<Message>): Html =>
 const catalogView = (
   model: Model,
   catalog: Catalog,
-  viewer: Viewer,
+  isVisitor: boolean,
   isPlayerActive: boolean,
   h: HtmlBuilder<Message>,
 ): Html => {
@@ -996,7 +995,7 @@ const catalogView = (
                 [h.Class('flex shrink-0 items-center gap-4 whitespace-nowrap')],
                 [
                   collectView(catalog, model.maybeLinkedSongId, h),
-                  fanCallView(viewer, h),
+                  fanCallView(isVisitor, h),
                 ],
               ),
             ],
@@ -1087,15 +1086,15 @@ const catalogView = (
 }
 
 export interface ViewInputs {
-  readonly viewer: Viewer
+  readonly isVisitor: boolean
   readonly isPlayerActive: boolean
 }
 
 export const view = Submodel.defineView<Model, Message, ViewInputs>(
-  (model, { viewer, isPlayerActive }, h): Html =>
+  (model, { isVisitor, isPlayerActive }, h): Html =>
     asyncView(
       model.catalog,
-      catalog => catalogView(model, catalog, viewer, isPlayerActive, h),
+      catalog => catalogView(model, catalog, isVisitor, isPlayerActive, h),
       h,
     ),
 )
